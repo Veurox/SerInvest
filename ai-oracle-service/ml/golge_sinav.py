@@ -40,7 +40,10 @@ META_FILE = ML_DIR / "golge_d_meta.json"
 LOG_FILE = ML_DIR / "golge_d.csv"
 RAPOR_FILE = ML_DIR / "golge_d_rapor.json"
 
-LOG_ALANLARI = ["bar_gunu", "symbol", "skor", "kayit"]
+LOG_ALANLARI = ["bar_gunu", "symbol", "skor", "kayit", "geriye_donuk"]
+# Sınavın başladığı bar günü — geriye dönük kayıt bundan ÖNCESİNE gitmez
+# (D'nin eğitim etiketleri ~16.10'a kadar uzanıyor; öncesi örneklem dışı değil).
+ILK_GUN = "2026-10-19"
 GECMIS_VARYANT = "D · göreli etiket"
 
 # ── Protokol §4e ─────────────────────────────────────────────────────────────
@@ -120,14 +123,36 @@ def _mevcut_anahtarlar() -> set[tuple[str, str]]:
         return {(r["bar_gunu"], r["symbol"]) for r in csv.DictReader(f)}
 
 
-def kaydet_gun(ham_ozellikler: dict[str, dict], bar_gunleri: dict[str, str]) -> int:
+def _baslik_tasi() -> None:
+    """Eski başlıklı dosyayı (geriye_donuk kolonu yok) yeni başlığa taşır."""
+    if not LOG_FILE.exists():
+        return
+    with open(LOG_FILE, encoding="utf-8") as f:
+        r = csv.DictReader(f)
+        if r.fieldnames and "geriye_donuk" in r.fieldnames:
+            return
+        satirlar = list(r)
+    with open(LOG_FILE, "w", encoding="utf-8", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=LOG_ALANLARI)
+        w.writeheader()
+        for x in satirlar:
+            w.writerow({**{k: x.get(k, "") for k in LOG_ALANLARI}, "geriye_donuk": "0"})
+
+
+def kaydet_gun(ham_ozellikler: dict[str, dict], bar_gunleri: dict[str, str],
+               geriye_donuk: bool = False) -> int:
     """
     Bu turda tahmini üretilen hisseler için D skorlarını kaydeder.
     Aynı (bar günü, sembol) ikinci kez yazılmaz. Model yoksa sessizce 0.
+
+    geriye_donuk (03.11.2026, PLAN §4e değişikliği): makine o akşam kapalıysa
+    gün sonradan, o güne kadarki verilerle kaydedilir ve işaretlenir.
+    ILK_GUN'den önceki barlar kaydedilmez.
     """
     model = _model()
     if model is None or not ham_ozellikler:
         return 0
+    _baslik_tasi()
     mevcut = _mevcut_anahtarlar()
     gruplar: dict[str, list[str]] = {}
     for sym, gun in bar_gunleri.items():
@@ -137,13 +162,14 @@ def kaydet_gun(ham_ozellikler: dict[str, dict], bar_gunleri: dict[str, str]) -> 
     yeni = []
     simdi = datetime.datetime.utcnow().isoformat(timespec="seconds")
     for gun, semboller in gruplar.items():
-        if len(semboller) < EN_AZ_GUNLUK_SEMBOL:
+        if gun < ILK_GUN or len(semboller) < EN_AZ_GUNLUK_SEMBOL:
             continue      # kesitsel sıra anlamlı olsun — evrenin çoğu gerekli
         X = donustur({s: ham_ozellikler[s] for s in semboller})
         skor = model.predict_proba(X)[:, 1]
         for sym, s in zip(X.index, skor):
             if (gun, sym) not in mevcut:
-                yeni.append({"bar_gunu": gun, "symbol": sym, "skor": round(float(s), 5), "kayit": simdi})
+                yeni.append({"bar_gunu": gun, "symbol": sym, "skor": round(float(s), 5),
+                             "kayit": simdi, "geriye_donuk": "1" if geriye_donuk else "0"})
 
     if yeni:
         ML_DIR.mkdir(parents=True, exist_ok=True)
@@ -200,7 +226,10 @@ def rapor(yaz: bool = True) -> dict:
                  "kayitli_gun": 0, "sinav_gunu": 0, "esik_gun": EN_AZ_SINAV_GUNU}
     if LOG_FILE.exists():
         with open(LOG_FILE, encoding="utf-8") as f:
-            out["kayitli_gun"] = len({r["bar_gunu"] for r in csv.DictReader(f)})
+            satirlar = list(csv.DictReader(f))
+        out["kayitli_gun"] = len({r["bar_gunu"] for r in satirlar})
+        out["geriye_donuk_gun"] = len({r["bar_gunu"] for r in satirlar
+                                       if r.get("geriye_donuk") == "1"})
 
     j = _ileri_cerceve()
     if j.empty:

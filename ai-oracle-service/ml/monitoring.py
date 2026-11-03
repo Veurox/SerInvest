@@ -66,18 +66,21 @@ MIN_LIVE_DAYS  = 20     # ≈1 işlem ayı — altındaysa DRIFT kararı verilme
 #  HAM ÖZELLİK LOGU (her analiz döngüsünde çağrılır)
 # ═════════════════════════════════════════════════════════════════════════════
 
-def log_features(raw_feats: dict) -> None:
+def log_features(raw_feats: dict, gun: str | None = None, an: str | None = None) -> None:
     """
     Günün ham özellik fotoğrafını loglar. Gün+sembol başına TEK satır
     (aynı gün tekrar döngüde üzerine yazılır); FEATURE_LOG_MAX_DAYS kayan pencere.
     raw_feats: {sym: feat_dict} — fetch_snapshot'ın HAM çıktısı (rank ÖNCESİ).
+
+    gun / an (03.11.2026): geriye dönük kayıt geçmiş bir günün fotoğrafını o
+    günün tarihi ve tahmin satırıyla AYNI zaman damgasıyla yazar. Verilmezse şimdi.
     """
     # UTC gün bazı — predictions.csv ile AYNI olmak ZORUNDA (08/2026 bulgusu:
     # burası yerel (TZ+03), predictions UTC kullanıyordu; 00:00-03:00 TR arasında
     # iki log FARKLI güne yazıyor, karşılaştırma ve gün sayımı bozuluyordu).
     now = datetime.datetime.utcnow()
-    today = now.date().isoformat()
-    stamp = now.isoformat(timespec="seconds")
+    today = gun or now.date().isoformat()
+    stamp = an or now.isoformat(timespec="seconds")
     # `ts` = fotoğrafın alındığı AN. 08/2026 bulgusu: günde birden çok döngü
     # çalıştığı için (30 dk'da bir) yalnız `date` ile hangi döngüye ait olduğu
     # bilinemiyordu; I2 bir döngünün özelliklerini başka bir döngünün tahminiyle
@@ -108,7 +111,8 @@ def log_features(raw_feats: dict) -> None:
                 row[k] = ""
         rows.append(row)
 
-    ML_DIR.mkdir(parents=True, exist_ok=True)
+    rows.sort(key=lambda r: (r.get("date", ""), r.get("ts", "")))   # geriye dönük gün araya girer
+    FEATURE_LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
     atomic.write_csv(FEATURE_LOG_FILE, fields, rows)   # yarım yazım = bozuk log
 
 

@@ -396,7 +396,9 @@ def i8_no_duplicates(now) -> dict:
     issues = []
     pr = _read_csv(PREDICTION_LOG)
     if pr:
-        c = Counter((r.get("symbol"), (r.get("timestamp") or "")[:10]) for r in pr)
+        # Kimlik (sembol, bar günü) — ml_live.kayit_anahtari ile aynı (03.11.2026).
+        c = Counter((r.get("symbol"), (r.get("bar_gunu") or "").strip() or (r.get("timestamp") or "")[:10])
+                    for r in pr)
         d = [k for k, v in c.items() if v > 1]
         if d:
             issues.append(f"predictions: {len(d)} mükerrer (sembol,gün)")
@@ -760,10 +762,12 @@ ACTIONS: dict[tuple[str, str], str] = {
     # ölçüyor. Kaçan gün geri getirilemez (model yalnız en son bardan tahmin
     # üretir) ve seans içinde "Şimdi analiz et" bar kapısına takılır — eski
     # tavsiye ikisini de vaat ediyordu.
-    ("I10", "WARN"): "Bilgisayar kapalıyken kaçan işler var. Kaçan günlerin tahmini "
-                     "sonradan üretilemez. Günün analizi seans kapandıktan sonra "
-                     "yapılır: programı her işlem günü akşam 18:30 ile ertesi sabah "
-                     "10:00 arasında birkaç dakika açık tutun.",
+    # 03.11.2026: kaçan akşamlar artık bir sonraki turda o güne kadarki
+    # verilerle geriye dönük tamamlanıyor — eski "sonradan üretilemez" yanlış oldu.
+    ("I10", "WARN"): "Bilgisayar kapalıyken kaçan işler var. Kaçan günlerin tahmini bir "
+                     "sonraki analiz turunda o güne kadarki verilerle geriye dönük "
+                     "tamamlanır; uyarı birkaç dakikadan uzun sürüyorsa oracle logunda "
+                     "'[geriye dönük]' satırlarına bakın.",
 
     ("I11", "WARN"): "Risk filtresi bugün beklenenden fazla hisse eledi. TEK GÜNLÜK "
                      "sapma normaldir, şimdilik yapılacak bir şey yok. 10 İŞ GÜNÜ "

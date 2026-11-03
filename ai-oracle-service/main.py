@@ -95,8 +95,9 @@ def main():
     #      haftalık terfi kontrolü hiç çalışmaz ve sessizce atlanır. Ağır iş
     #      (veri indirme + rakip eğitimi) olduğu için ARKA PLANDA çalışır,
     #      zamanlayıcının başlamasını geciktirmesin.
-    threading.Thread(target=lambda: _safe(ml_live.promotion_catchup, "boot promote"),
-                     daemon=True).start()
+    threading.Thread(target=lambda: _safe(
+        lambda: ml_live.terfi_et_ve_yukle(model_holder, ml_live.promotion_catchup), "boot promote"),
+        daemon=True).start()
 
     # 1b3. Faz 4 sağlık kontrolü — BOOT CATCH-UP (07/2026 bulgusu).
     #      schedule 19:20'de tetikler ama bilgisayar o saatte kapalıysa veya konteyner
@@ -145,7 +146,14 @@ def main():
 
     # 5. KORUMALI öğrenme — haftada bir şampiyon-rakip. Körü körüne retrain YOK:
     #    rakip yalnız bağımsız pencerede şampiyonu net geçerse terfi eder.
-    schedule.every().sunday.at("20:00").do(ml_live.promote_if_better)
+    schedule.every().sunday.at("20:00").do(
+        lambda: ml_live.terfi_et_ve_yukle(model_holder, ml_live.promote_if_better))
+    # 5b. Kaçan Pazar sınavı için günlük bakış (03.11.2026): program gün içinde
+    #     açılıp hiç kapanmazsa açılış telafisi bir daha tetiklenmez. 19:10'da
+    #     kaçmış bir Pazar varsa sınav ARKA PLANDA yapılır; yoksa hiçbir şey olmaz.
+    schedule.every().day.at("19:10").do(lambda: threading.Thread(target=lambda: _safe(
+        lambda: ml_live.terfi_et_ve_yukle(model_holder, ml_live.promotion_catchup),
+        "günlük terfi telafisi"), daemon=True).start())
 
     send_syslog(
         f"Sistem ml v3 moduna geçti (saf teknik, 10g ufuk). "

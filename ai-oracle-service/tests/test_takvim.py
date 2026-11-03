@@ -126,9 +126,13 @@ def test_islem_suruyor_mu_arife_ve_tatil():
     assert not takvim.islem_suruyor_mu(_t("2026-10-29T11:00"))
 
 
-def test_i10_eksik_yil_uyarisi(monkeypatch):
+def test_i10_eksik_yil_uyarisi(monkeypatch, tmp_path):
     """Gelecek yılın tatil listesi yoksa öz denetim söylemeli."""
     import selftest
+    # Gerçek model klasörüne dokunma: makinede root'a ait, CI'da hiç yok.
+    for ad in ("PREDICTION_LOG", "PROMOTION_LOG", "DRIFT_REPORT_FILE"):
+        monkeypatch.setattr(selftest, ad, tmp_path / f"{ad}.yok")
+    monkeypatch.setattr(selftest, "ML_DIR", tmp_path)
     monkeypatch.setattr(takvim, "eksik_yil", lambda bugun=None: 2028)
     detay = selftest.i10_jobs_not_overdue(dt.datetime(2027, 11, 2, 12, 0))["detail"]
     assert "2028 tatil listesi yok" in detay

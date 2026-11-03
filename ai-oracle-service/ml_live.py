@@ -70,6 +70,7 @@ from ml.universe import load_universe
 
 import infra
 import paper_trading
+import takvim
 from infra import send_syslog
 
 # ── Sabitler ─────────────────────────────────────────────────────────────────
@@ -301,17 +302,27 @@ def market_regime() -> dict:
             return {"regime": "UNKNOWN", "detail": "XU100 verisi yetersiz"}
         if isinstance(df.columns, pd.MultiIndex):
             df.columns = df.columns.droplevel(1)
-        close = df["Close"].squeeze().dropna()
-        ema = close.ewm(span=REGIME_EMA_SPAN, adjust=False).mean()
-        last, e = float(close.iloc[-1]), float(ema.iloc[-1])
-        risk_on = last >= e
-        return {
-            "regime": "RISK_ON" if risk_on else "RISK_OFF",
-            "xu100": round(last, 2), "ema": round(e, 2),
-            "detail": f"XU100 {last:,.0f} {'≥' if risk_on else '<'} EMA{REGIME_EMA_SPAN} {e:,.0f}",
-        }
+        return rejim_hesapla(df["Close"].squeeze().dropna())
     except Exception as ex:
         return {"regime": "UNKNOWN", "detail": f"rejim hesaplanamadı: {ex}"}
+
+
+def rejim_hesapla(close: pd.Series) -> dict:
+    """
+    Rejim kapısının kararı, verilen XU100 kapanış serisinin SON değerinden.
+    Ayrı fonksiyon (03.11.2026): geriye dönük kayıt geçmiş bir T günü için
+    seriyi T'ye kadar kesip aynı kararı verir — canlıyla birebir aynı hesap.
+    """
+    if close is None or len(close) < REGIME_EMA_SPAN + 10:
+        return {"regime": "UNKNOWN", "detail": "XU100 verisi yetersiz"}
+    ema = close.ewm(span=REGIME_EMA_SPAN, adjust=False).mean()
+    last, e = float(close.iloc[-1]), float(ema.iloc[-1])
+    risk_on = last >= e
+    return {
+        "regime": "RISK_ON" if risk_on else "RISK_OFF",
+        "xu100": round(last, 2), "ema": round(e, 2),
+        "detail": f"XU100 {last:,.0f} {'≥' if risk_on else '<'} EMA{REGIME_EMA_SPAN} {e:,.0f}",
+    }
 
 
 def _explain(model, X: pd.DataFrame, feat: dict) -> tuple[list, list]:
@@ -583,6 +594,40 @@ def analyze_symbol(model, sym: str, yf_sym: str, snap: tuple,
 #  CANLI DÖNGÜ
 # ═════════════════════════════════════════════════════════════════════════════
 
+def paper_adaylari(sym: str, rec_dir: str, paper_ctx: tuple, bar_gunu: str,
+                   son_kapanmis: str, paper_state: dict, shadow_state: dict):
+    """
+    Bir analizden kâğıt portföy adaylarını kurar: (ana defter, gölge defter);
+    aday yoksa None. Canlı döngü ve geriye dönük kayıt ORTAK kullanır
+    (03.11.2026) — iki yerde ayrı yazılınca ayrışırdı.
+
+    Sinyal yalnız son kapanmış günün barından geçerlidir (bekleyen emir o
+    günün ertesi seansında uygulanır, sonra düşer).
+
+    ── Gölge defter (Faz A1): FİLTRESİZ + EŞİT AĞIRLIK ──
+    Boyut eşit ağırlık: taban tanımı experiment_lowvol.py ile aynı tutuluyor ki
+    canlı ölçüm çevrimdışı deneyle aynı dili konuşsun. DİKKAT — iki defterin
+    farkı YALNIZCA risk filtresi DEĞİL: ana defter Kelly ile boyutlandırdığı
+    için sermayenin ~%44'ünü, gölge eşit ağırlıkla ~%75'ini sahaya sürüyor
+    (ölçüm: 08/2026). Sharpe bu sabit kaldıraç farkına duyarsızdır, ama "en kötü
+    ay" duyarlıdır ve ham hâliyle ana defterin lehine yapısal olarak yanlıdır.
+    Bu yüzden 2027-02-12 ölçütü maruziyete göre normalize edilir — bkz.
+    docs/PLAN_2026-08.md §A0.
+    """
+    _df, close, _rd, p_c, pos, tp, sl, ev, rd_nofilter = paper_ctx
+    gecerli = bar_gunu == son_kapanmis
+    ana = golge = None
+    if rec_dir == "BUY" and pos > 0 and gecerli and sym not in paper_state["positions"]:
+        ana = {"symbol": sym, "signal_price": close, "conf": p_c,
+               "position_pct": pos, "target": tp, "stop": sl,
+               "score": ev, "bar_gunu": bar_gunu}
+    if rd_nofilter == "BUY" and gecerli and sym not in shadow_state["positions"]:
+        golge = {"symbol": sym, "signal_price": close, "conf": p_c,
+                 "position_pct": SHADOW_POSITION_PCT,
+                 "target": tp, "stop": sl, "score": ev, "bar_gunu": bar_gunu}
+    return ana, golge
+
+
 def _publish(msg: dict) -> bool:
     if not infra._ensure_channel():
         return False
@@ -626,6 +671,13 @@ def _run_ml_cycle_locked(model_holder: list):
     if model is None:
         send_syslog("[ml cycle] Champion hazır değil — döngü atlandı.", "WARN")
         return
+
+    # Kaçan akşamların tahmini, o güne kadarki verilerle (03.11.2026). Eksik gün
+    # yoksa yalnız günlüğü okuyup çıkar; hata canlı döngüyü durdurmaz.
+    try:
+        geriye_donuk_doldur(model)
+    except Exception as e:
+        print(f"[geriye dönük] doldurulamadı (canlıyı etkilemez): {e}")
 
     ts = datetime.datetime.now().strftime("%H:%M:%S")
     send_syslog(f"[ml v3] Analiz döngüsü başladı (saf teknik, 10g) — {ts}", "INFO")
@@ -799,36 +851,13 @@ def _run_ml_cycle_locked(model_holder: list):
             # Sinyal yalnız son kapanmış günün barından geçerlidir.
             if sym in paper_universe:
                 try:
-                    _df, close, _rd, p_c, pos, tp, sl, ev, rd_nofilter = paper_ctx
                     paper_analizlenen.add(sym)
-                    gecerli = snap[3] == son_kapanmis
-                    if (rec_dir == "BUY" and pos > 0 and gecerli
-                            and sym not in paper_state["positions"]):
-                        paper_candidates.append({
-                            "symbol": sym, "signal_price": close, "conf": p_c,
-                            "position_pct": pos, "target": tp, "stop": sl,
-                            "score": ev, "bar_gunu": snap[3],
-                        })
-
-                    # ── Gölge defter (Faz A1): FİLTRESİZ + EŞİT AĞIRLIK ────────
-                    # Boyut eşit ağırlık: taban tanımı experiment_lowvol.py ile aynı
-                    # tutuluyor ki canlı ölçüm çevrimdışı deneyle aynı dili konuşsun.
-                    #
-                    # DİKKAT — iki defterin farkı YALNIZCA risk filtresi DEĞİL:
-                    # ana defter Kelly ile boyutlandırdığı için sermayenin ~%44'ünü,
-                    # gölge eşit ağırlıkla ~%75'ini sahaya sürüyor (ölçüm: 08/2026).
-                    # Sharpe bu sabit kaldıraç farkına duyarsızdır (oran sadeleşir),
-                    # ama "en kötü ay" duyarlıdır ve ham hâliyle ana defterin lehine
-                    # yapısal olarak yanlıdır. Bu yüzden 2027-02-12 ölçütü maruziyete
-                    # göre normalize edilir — bkz. docs/PLAN_2026-08.md §A0.
-                    if (rd_nofilter == "BUY" and gecerli
-                            and sym not in shadow_state["positions"]):
-                        shadow_candidates.append({
-                            "symbol": sym, "signal_price": close, "conf": p_c,
-                            "position_pct": SHADOW_POSITION_PCT,
-                            "target": tp, "stop": sl, "score": ev,
-                            "bar_gunu": snap[3],
-                        })
+                    ana, golge = paper_adaylari(sym, rec_dir, paper_ctx, snap[3], son_kapanmis,
+                                                paper_state, shadow_state)
+                    if ana:
+                        paper_candidates.append(ana)
+                    if golge:
+                        shadow_candidates.append(golge)
                 except Exception as e:
                     print(f"  [Paper] {sym}: {e}")
 
@@ -889,6 +918,206 @@ def _run_ml_cycle_locked(model_holder: list):
 
 
 # ═════════════════════════════════════════════════════════════════════════════
+#  GERİYE DÖNÜK KAYIT — kaçan akşamların tahmini (03.11.2026)
+# ═════════════════════════════════════════════════════════════════════════════
+# NEDEN: tahmin yalnız kapanmış bardan, akşam üretiliyor (bar kapısı). Program
+# akşamları kapalı kalınca o günün tahmini hiç oluşmuyordu: 16.10–02.11 arasında
+# 11 işlem gününün yalnız 4'ü. Kalibrasyon ölçümü, D gölge sınavı ve veri kayması
+# bu hızla aylarca uzayacaktı.
+#
+# NEDEN SIZINTI DEĞİL: T gününün tahmini YALNIZ T'ye kadarki verilerle hesaplanır
+# (df.loc[:T]). Şampiyon ve kalibratör T'den önce kurulmuş; rejim kapısı T'nin
+# kapanışıyla, risk filtresi ve kesitsel sıra T'nin kesitiyle. Haber kullanılmıyor
+# (META kapalı). Canlı döngü T akşamı aynı sayıyı üretirdi — kayıtlı canlı bir
+# gün yeniden hesaplanarak SINANDI. Temettü düzeltmesi geçmiş fiyatları aynı
+# oranla çarptığı için oran özelliklerini değiştirmez.
+#
+# NE YAPMAZ: kâğıt portföyde geçmiş tarihte işlem açmaz/kapatmaz. Yalnız SON
+# kapanmış gün için, canlı döngünün yapacağı gibi analizi yayınlar ve bekleyen
+# emir kurar (o emir zaten bu seansta uygulanacaktı).
+#
+# İşaret: predictions.csv ve golge_d.csv'de `geriye_donuk`.
+
+GERIYE_DONUK_BASLANGIC = "2026-09-25"   # kalibratörün kurulduğu gün — ölçümün başladığı yer
+GERIYE_DONUK_SAAT = "15:40:00"           # UTC; 18:40 TR — canlı akşam turunun saati
+_GERIYE_DENENEN: set[str] = set()        # veri yetmeyen günler — bu süreçte yeniden denenmez
+
+
+def kacan_gunler_geriye(simdi: datetime.datetime | None = None) -> list[str]:
+    """GERIYE_DONUK_BASLANGIC'tan son kapanmış güne, tahmini olmayan işlem günleri."""
+    son = datetime.date.fromisoformat(takvim.son_kapanmis_islem_gunu(simdi))
+    mevcut: set[str] = set()
+    if PREDICTION_LOG.exists():
+        with open(PREDICTION_LOG, "r", encoding="utf-8") as f:
+            mevcut = {kayit_anahtari(r)[1] for r in csv.DictReader(f)
+                      if (r.get("bar_gunu") or "").strip()}
+    gunler = []
+    d = datetime.date.fromisoformat(GERIYE_DONUK_BASLANGIC)
+    while d <= son:
+        iso = d.isoformat()
+        if takvim.islem_gunu_mu(iso) and iso not in mevcut and iso not in _GERIYE_DENENEN:
+            gunler.append(iso)
+        d += datetime.timedelta(days=1)
+    # Piyasa KAPALIYKEN son kapanmış gün canlı döngünün işidir: anlık veri o günün
+    # barında biter ve bar kapısı onu geçirir. Burada alınsaydı akşam analizi
+    # "geriye dönük" diye işaretlenirdi. Seans açılınca anlık veri bir sonraki
+    # (yarım) bara geçer, canlı döngü dünü artık göremez — o zaman burası tamamlar.
+    if gunler and gunler[-1] == son.isoformat() and not takvim.acik_mi(simdi):
+        gunler.pop()
+    return gunler
+
+
+def _indir(yf_sym: str, bas: str) -> pd.DataFrame | None:
+    df = yf.download(yf_sym, start=bas, interval="1d",
+                     auto_adjust=True, progress=False, threads=False)
+    if df is None or df.empty:
+        return None
+    if isinstance(df.columns, pd.MultiIndex):
+        df.columns = df.columns.droplevel(1)
+    return df
+
+
+def _tahminleri_ekle(yeni: list[dict]) -> int:
+    """Geriye dönük satırları ekler; var olan (sembol, bar günü) satırına DOKUNMAZ."""
+    with _LOG_LOCK:
+        rows: list[dict] = []
+        if PREDICTION_LOG.exists():
+            with open(PREDICTION_LOG, "r", encoding="utf-8") as f:
+                rows = list(csv.DictReader(f))
+        var = {kayit_anahtari(r) for r in rows}
+        eklenen = [r for r in yeni if kayit_anahtari(r) not in var]
+        rows.extend(eklenen)
+        rows.sort(key=lambda r: r.get("timestamp") or "")
+        PREDICTION_LOG.parent.mkdir(parents=True, exist_ok=True)
+        atomic.write_csv(PREDICTION_LOG, _LOG_FIELDS, rows)
+        return len(eklenen)
+
+
+def _gun_kesiti(veri: dict, T: str, ctx: pd.DataFrame) -> dict:
+    """T gününün kesiti: bar'ı tam T'de biten her hisse için (df≤T, ham özellik, kapanış, T)."""
+    snaps: dict[str, tuple] = {}
+    for sym, df in veri.items():
+        d = df.loc[:T]
+        if len(d) < 60:
+            continue
+        close_s = d["Close"].squeeze().dropna()
+        if close_s.empty or pd.Timestamp(close_s.index[-1]).strftime("%Y-%m-%d") != T:
+            continue                          # o gün bu hissede bar yok
+        feat = compute_features(d, ctx=ctx).iloc[-1].to_dict()
+        snaps[sym] = (d, feat, float(close_s.iloc[-1]), T)
+    return snaps
+
+
+def geriye_donuk_doldur(model, gunler: list[str] | None = None, yaz: bool = True) -> dict:
+    """
+    Kaçan günlerin tahminini o güne kadarki verilerle üretir.
+
+    yaz=False: hiçbir dosyaya yazmaz, yayınlamaz — satırları döndürür (canlı
+    bir günü yeniden hesaplayıp karşılaştırmak için).
+    """
+    gunler = sorted(gunler if gunler is not None else kacan_gunler_geriye())
+    if model is None or not gunler:
+        return {"gun": 0, "satir": 0}
+    if yaz:
+        send_syslog(f"[geriye dönük] {len(gunler)} günün tahmini sonradan üretiliyor: "
+                    + ", ".join(g[8:10] + "." + g[5:7] for g in gunler[:10]), "INFO")
+
+    universe = load_universe()
+    cal = load_calibrator()
+    live_acc = get_live_accuracy()
+    bas = (datetime.date.fromisoformat(gunler[0])
+           - datetime.timedelta(days=3 * 365 + 30)).isoformat()
+    ctx = fetch_context(period="5y")
+    xu = _indir("XU100.IS", bas)
+    xu_close = xu["Close"].squeeze().dropna() if xu is not None else None
+    veri: dict[str, pd.DataFrame] = {}
+    for sym, yf_sym in universe.items():
+        try:
+            df = _indir(yf_sym, bas)
+            if df is not None and len(df) >= 60:
+                veri[sym] = df
+        except Exception as e:
+            print(f"  [geriye dönük] {sym} indirilemedi: {e}")
+        time.sleep(0.3)
+
+    son_kapanmis = takvim.son_kapanmis_islem_gunu()
+    paper_universe = set(paper_trading.get_universe())
+    satirlar: list[dict] = []
+    ozet: dict[str, str] = {}
+
+    for T in gunler:
+        snaps = _gun_kesiti(veri, T, ctx)
+        if len(snaps) < 20:
+            _GERIYE_DENENEN.add(T)
+            ozet[T] = f"yetersiz veri ({len(snaps)} hisse) — kaydedilmedi"
+            continue
+
+        raw = {s: v[1] for s, v in snaps.items()}
+        model_feats = xsec_rank_latest(raw) if XSEC_RANK else raw
+        risk_allowed = None
+        if RISK_FILTER_ON:
+            try:
+                risk_allowed = risk_filter.select(raw)
+            except Exception:
+                risk_allowed = None           # canlıdaki gibi: filtre patlarsa karışmaz
+        if not REGIME_FILTER:
+            regime = {"regime": "OFF", "detail": "rejim filtresi kapalı"}
+        elif xu_close is None:
+            regime = {"regime": "UNKNOWN", "detail": "XU100 verisi yok"}
+        else:
+            regime = rejim_hesapla(xu_close.loc[:T])
+
+        an = f"{T}T{GERIYE_DONUK_SAAT}"
+        son_gun = yaz and T == son_kapanmis
+        paper_state = shadow_state = None
+        ana_aday: list[dict] = []
+        golge_aday: list[dict] = []
+        analizlenen: set[str] = set()
+        if son_gun:
+            paper_state = paper_trading.load_state("main")
+            shadow_state = paper_trading.load_state("shadow")
+
+        for sym, snap in snaps.items():
+            try:
+                msg, log, paper_ctx = analyze_symbol(
+                    model, sym, universe[sym], snap, model_feat=model_feats.get(sym),
+                    live_acc=live_acc, regime=regime, cal=cal,
+                    news_map=None, meta_model=None, risk_allowed=risk_allowed)
+            except Exception as e:
+                print(f"  [geriye dönük] {sym} {T}: {e}")
+                continue
+            satirlar.append(_tahmin_satiri(log, an, geriye_donuk=True))
+            if son_gun:
+                _publish(msg)                 # ekran son kapanmış günün analizini göstersin
+                if sym in paper_universe:
+                    analizlenen.add(sym)
+                    a, g = paper_adaylari(sym, log["rec_dir"], paper_ctx, T, son_kapanmis,
+                                          paper_state, shadow_state)
+                    if a:
+                        ana_aday.append(a)
+                    if g:
+                        golge_aday.append(g)
+
+        if yaz:
+            monitoring.log_features(raw, gun=T, an=an)
+            golge_sinav.kaydet_gun(raw, {s: T for s in raw}, geriye_donuk=True)
+        if son_gun:
+            paper_trading.queue_candidates(paper_state, analizlenen, ana_aday)
+            paper_trading.queue_candidates(shadow_state, analizlenen, golge_aday)
+            paper_trading.save_state(paper_state)
+            paper_trading.save_state(shadow_state)
+        ozet[T] = f"{len(snaps)} hisse" + (" · son kapanmış gün: yayınlandı, emir kuyruğu güncellendi"
+                                         if son_gun else "")
+
+    eklenen = _tahminleri_ekle(satirlar) if (yaz and satirlar) else 0
+    if yaz:
+        send_syslog(f"[geriye dönük] {eklenen} tahmin eklendi — "
+                    + "; ".join(f"{k[8:10]}.{k[5:7]}: {v}" for k, v in ozet.items()), "INFO")
+    return {"gun": len(gunler), "satir": len(satirlar), "eklenen": eklenen,
+            "ozet": ozet, "satirlar": None if yaz else satirlar}
+
+
+# ═════════════════════════════════════════════════════════════════════════════
 #  TAHMIN LOG'U (10g değerlendirme için)
 # ═════════════════════════════════════════════════════════════════════════════
 
@@ -924,12 +1153,44 @@ def son_tahmin_barlari() -> dict[str, str]:
 
 _LOG_FIELDS = ["timestamp", "symbol", "yf_sym", "p_up", "p_cal", "ev",
                "rec", "rec_dir", "rec_dir_nofilter", "close", "target", "stop",
-               "atr_pct", "bar_gunu", "eval"]
+               "atr_pct", "bar_gunu", "eval",
+               # 03.11.2026: tahmin o akşam DEĞİL, sonradan o güne kadarki
+               # verilerle üretildiyse "1" — bkz. geriye_donuk_doldur.
+               "geriye_donuk"]
+
+
+def kayit_anahtari(r: dict) -> tuple[str, str]:
+    """
+    Bir tahminin kimliği: (sembol, bar günü). Bar günü olmayan eski satırlarda
+    kayıt tarihi (03.11.2026). Eskiden (sembol, kayıt tarihi) kullanılıyordu:
+    sabah yapılan analiz DÜNKÜ barı BUGÜNÜN tarihiyle yazdığı için, aynı
+    sembolün iki farklı barının tahmini aynı anahtara düşüp biri sessizce
+    silinebiliyordu.
+    """
+    return ((r.get("symbol") or ""),
+            (r.get("bar_gunu") or "").strip() or (r.get("timestamp") or "")[:10])
+
+
+def _tahmin_satiri(log: dict, zaman: str, geriye_donuk: bool = False) -> dict:
+    """analyze_symbol'ün log sözlüğünden günlük satırı — canlı ve geriye dönük ORTAK."""
+    return {
+        "timestamp": zaman,
+        "symbol": log["symbol"], "yf_sym": log["yf_sym"],
+        "p_up": log["p_up"], "p_cal": log.get("p_cal", ""), "ev": log.get("ev", ""),
+        "rec": log["rec"], "rec_dir": log["rec_dir"],
+        # 04.09.2026: bu satır 9 gün EKSİKTİ. Kolon _LOG_FIELDS'e ve analyze_symbol'ün
+        # log sözlüğüne eklenmişti ama satır anahtar anahtar elle kurulduğu için
+        # buraya kopyalanmamıştı → DictWriter boş yazıyordu.
+        "rec_dir_nofilter": log.get("rec_dir_nofilter", ""),
+        "close": log["close"], "target": log["target"], "stop": log["stop"],
+        "atr_pct": log["atr_pct"], "bar_gunu": log.get("bar_gunu", ""), "eval": "",
+        "geriye_donuk": "1" if geriye_donuk else "",
+    }
 
 
 def _log_prediction(log: dict):
     """
-    Tahmini PREDICTION_LOG'a yazar. Aynı (sembol, gün) varsa üzerine yazar.
+    Tahmini PREDICTION_LOG'a yazar. Aynı (sembol, bar günü) varsa üzerine yazar.
 
     KİLİT ZORUNLU (08/2026 bulgusu — selftest I8 yakaladı): burası tüm dosyayı
     oku-değiştir-yaz yapıyor. `analyze-now` ayrı bir thread'de çalıştığı için
@@ -941,31 +1202,18 @@ def _log_prediction(log: dict):
 
 
 def _log_prediction_locked(log: dict):
-    today = datetime.datetime.utcnow().date().isoformat()
-    new_row = {
-        "timestamp": datetime.datetime.utcnow().isoformat(),
-        "symbol": log["symbol"], "yf_sym": log["yf_sym"],
-        "p_up": log["p_up"], "p_cal": log.get("p_cal", ""), "ev": log.get("ev", ""),
-        "rec": log["rec"], "rec_dir": log["rec_dir"],
-        # 04.09.2026: bu satır 9 gün EKSİKTİ. Kolon _LOG_FIELDS'e ve analyze_symbol'ün
-        # log sözlüğüne eklenmişti ama new_row anahtar anahtar elle kurulduğu için
-        # buraya kopyalanmamıştı → DictWriter boş yazıyordu. I11'in "kapsam düşüşü
-        # filtreden mi" atfı bu yüzden hep "atfedilemedi" diyordu; geçici bir
-        # birikme hâli sanılıyordu, oysa kalıcı hataydı.
-        "rec_dir_nofilter": log.get("rec_dir_nofilter", ""),
-        "close": log["close"], "target": log["target"], "stop": log["stop"],
-        "atr_pct": log["atr_pct"], "bar_gunu": log.get("bar_gunu", ""), "eval": "",
-    }
+    new_row = _tahmin_satiri(log, datetime.datetime.utcnow().isoformat())
+    hedef = kayit_anahtari(new_row)
     rows, found = [], False
-    seen: set[tuple[str, str]] = set()      # (sembol, gün) — mükerrerleri eritir
+    seen: set[tuple[str, str]] = set()      # (sembol, bar günü) — mükerrerleri eritir
     if PREDICTION_LOG.exists():
         with open(PREDICTION_LOG, "r", encoding="utf-8") as f:
             for r in csv.DictReader(f):
-                key = (r.get("symbol", ""), (r.get("timestamp") or "")[:10])
+                key = kayit_anahtari(r)
                 if key in seen:
                     continue                # geçmişten kalan ikizi at (kendi kendini onarır)
                 seen.add(key)
-                if key == (log["symbol"], today):
+                if key == hedef:
                     new_row["eval"] = r.get("eval", "")   # mevcut değerlendirmeyi koru
                     rows.append(new_row); found = True
                 else:
@@ -1357,7 +1605,10 @@ def _promote_if_better_inner(test_window_days: int = 45,
         # İKİ sebeple tazele: (a) önbellek şampiyon kesimini hiç geçmiyor,
         # (b) önbellek bayat → fresh_days donar ve terfi ASLA mümkün olmaz
         #     (07/2026: koşul yalnız (a) idi, fresh_days 22'de takılı kalıyordu).
-        if str(cache_max) <= cutoff_s or stale_days > 7:
+        # 03.11.2026: eşik 7 → 2 gün. 7 günlük tolerans, haftalık sınavın bir
+        # önceki haftanın verisini YENİDEN kullanmasına yol açıyordu: 03.11 telafisi
+        # 26.10'un birebir aynısını üretti (aynı pencereler, aynı %19,0).
+        if str(cache_max) <= cutoff_s or stale_days > 2:
             send_syslog(f"[ml v3] Terfi için taze veri indiriliyor "
                         f"(önbellek {cache_max}, ~{stale_days} gün bayat)...", "INFO")
             progress.update(_ptok, stage="taze veri indiriliyor (birkaç dk sürebilir)")
@@ -1524,18 +1775,80 @@ def days_since_last_promotion_check() -> float | None:
         return None
 
 
-def promotion_catchup(max_age_days: float = 7.0) -> dict | None:
-    """
-    Kaçırılmış haftalık terfi kontrolünü telafi eder. Son kontrol
-    max_age_days'ten eskiyse promote_if_better çalıştırır, değilse dokunmaz.
-    """
-    age = days_since_last_promotion_check()
-    if age is not None and age < max_age_days:
-        print(f"[ml v3] Terfi kontrolü {age:.1f} gün önce yapılmış — telafi gerekmiyor.")
+def son_terfi_kontrolu() -> str | None:
+    """Son terfi kontrolünün zamanı (checked_at, UTC ISO); günlük yoksa None."""
+    try:
+        if not PROMOTION_LOG.exists():
+            return None
+        son = None
+        for line in PROMOTION_LOG.read_text(encoding="utf-8").splitlines():
+            try:
+                son = json.loads(line).get("checked_at") or son
+            except Exception:
+                continue
+        return son
+    except Exception:
         return None
-    send_syslog(f"[ml v3] Haftalık terfi kontrolü kaçmış "
-                f"({'hiç yapılmamış' if age is None else f'{age:.1f} gün önce'}) — telafi çalıştırılıyor.", "INFO")
+
+
+def terfi_telafisi_gerekli(son_kontrol_utc: str | None,
+                           simdi: datetime.datetime | None = None,
+                           ofset: datetime.timedelta | None = None) -> bool:
+    """
+    Son kontrolden bu yana planlı bir Pazar 20:00 (yerel) geçtiyse True.
+
+    03.11.2026: eskiden "son kontrol 7 günden eski mi" diye bakılıyordu. Pazar
+    kaçıp son kontrol 7 günden yeniyse telafi bir sonraki açılışa ya da
+    haftaya kalıyordu (01.11 kaçtı, son kontrol 26.10 → 7. günü beklemek
+    gerekti). Sınav etiketi belli olmuş GEÇMİŞ veriyle çalışır; saatin önemi
+    yok — kaçtığı anlaşılır anlaşılmaz yapılabilir.
+
+    simdi: yerel saat; ofset: yerel − UTC (test için verilebilir).
+    """
+    if not son_kontrol_utc:
+        return True
+    simdi = simdi or datetime.datetime.now()
+    if ofset is None:
+        ofset = datetime.datetime.now() - datetime.datetime.utcnow()
+    pazar = (simdi - datetime.timedelta(days=(simdi.weekday() - 6) % 7)).replace(
+        hour=20, minute=0, second=0, microsecond=0)
+    if pazar > simdi:
+        pazar -= datetime.timedelta(days=7)
+    try:
+        son_yerel = datetime.datetime.fromisoformat(son_kontrol_utc[:19]) + ofset
+    except ValueError:
+        return True
+    return son_yerel < pazar - datetime.timedelta(minutes=5)
+
+
+def promotion_catchup() -> dict | None:
+    """
+    Kaçırılmış haftalık terfi kontrolünü telafi eder: son kontrolden bu yana
+    planlı bir Pazar 20:00 geçtiyse promote_if_better çalıştırır.
+    """
+    son = son_terfi_kontrolu()
+    if not terfi_telafisi_gerekli(son):
+        print(f"[ml v3] Son planlı terfi sınavı yapılmış ({(son or '')[:16]}) — telafi gerekmiyor.")
+        return None
+    send_syslog(f"[ml v3] Planlı Pazar terfi sınavı kaçmış (son kontrol: "
+                f"{(son or 'hiç')[:16]}) — şimdi telafi ediliyor.", "INFO")
     return promote_if_better()
+
+
+def terfi_et_ve_yukle(model_holder: list, fn) -> dict | None:
+    """
+    Terfi işini çalıştırır; şampiyon değiştiyse çalışan döngünün modelini de
+    günceller (03.11.2026). Eskiden haftalık terfi ve açılış telafisi yeni
+    şampiyonu diske yazıyor ama bellekteki modeli değiştirmiyordu — yeni model
+    ancak program yeniden başlayınca kullanılmaya başlıyordu.
+    """
+    res = fn()
+    if res and res.get("decision") == "promoted":
+        yeni = load_champion()
+        if yeni is not None:
+            model_holder[0] = yeni
+            send_syslog("[ml v3] Yeni şampiyon çalışan döngüye yüklendi.", "SUCCESS")
+    return res
 
 
 def _log_promotion(result: dict):

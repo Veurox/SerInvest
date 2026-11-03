@@ -449,14 +449,16 @@ export default function TodayPage() {
                 SAAT ARALIĞI (18.10.2026): eskiden "18:00'den sonra" yazıyordu.
                 Bar kapısı seansı 18:30'a kadar açık sayar; ertesi seans
                 başlayınca da son bar yarım olur ve dünün barı kaçar. Arada
-                program bir kez açılırsa açılış turu analizi hemen yapar. */}
+                program bir kez açılırsa açılış turu analizi hemen yapar.
+                03.11.2026: kaçan günler artık geriye dönük tamamlanıyor
+                (ml_live.geriye_donuk_doldur) — saat aralığı şartı kalktı. */}
             <span className="u-sub">
               {kalibre?.ilk_okuma_tahmini
                 ? <>Modelin güven yüzdeleri gerçekle ilk kez{' '}
                     <b style={{ color: 'var(--u-text)' }}>{tarihYaz(kalibre.ilk_okuma_tahmini)}</b>
-                    {' '}civarında karşılaştırılabilecek. Bunun için program her işlem
-                    günü, akşam 18:30 ile ertesi sabah 10:00 arasında birkaç dakika açık
-                    kalmalı. Atlanan her gün bu tarihi bir gün geciktirir.</>
+                    {' '}civarında karşılaştırılabilecek. Programın akşamları kapalı kalması
+                    artık bu tarihi geciktirmiyor: kaçan günler sonradan, o güne kadarki
+                    verilerle tamamlanıyor.</>
                 : 'Bir tahmin ancak ~20 gün sonra yargılanabiliyor; ilk dürüst okuma birkaç hafta sürer.'}
             </span>
           </div>

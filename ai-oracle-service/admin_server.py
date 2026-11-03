@@ -899,8 +899,9 @@ def _admin_make_app():
             # günün tahmini sonradan üretilemez → telafi YOK. Gecikme saatle değil
             # I10 ile aynı ölçütle (kaçan kapanmış işlem günü) — aşağıda.
             ("analyze",  "Günlük analiz", "her işlem günü 18:35 (arifede 13:35)",
-             last_analyze, JOB_OVERDUE_HOURS["analyze"], False,
-             "Kapanmış bardan tahmin üretir. Program o akşam kapalıysa o günün tahmini kaybolur."),
+             last_analyze, JOB_OVERDUE_HOURS["analyze"], True,
+             "Kapanmış bardan tahmin üretir. Program o akşam kapalıysa o günün tahmini "
+             "bir sonraki turda o güne kadarki verilerle geriye dönük tamamlanır."),
             ("evaluate", "Günlük değerlendirme", "her gün 19:00",
              stats.get("last_eval"), JOB_OVERDUE_HOURS["evaluate"], True,
              "Olgunlaşan tahminlerin sonucunu hesaplar (10 işlem günü sonra)"),
@@ -951,11 +952,10 @@ def _admin_make_app():
         return jsonify({
             "now": now.isoformat(),
             "jobs": jobs,
-            "note": ("Değerlendirme, sağlık kontrolü ve haftalık eğitim kaçarsa "
-                     "program açıldığında telafi edilir. Günlük analiz edilemez: "
-                     "kapanmış günün tahmini sonradan üretilmez — program her "
-                     "işlem günü 18:30 ile ertesi sabah 10:00 arasında bir kez "
-                     "açık olmalı."),
+            "note": ("Bilgisayar kapalıyken kaçan işler program açıldığında telafi "
+                     "edilir. Kaçan günlük analiz o güne kadarki verilerle geriye dönük "
+                     "tamamlanır (kayıtta işaretli); kâğıt portföy geçmiş tarihte işlem "
+                     "yapmaz. Haftalık terfi kaçan Pazar'dan sonraki ilk fırsatta yapılır."),
         })
 
     # ── GET /admin/model-story ────────────────────────────────────────────────
