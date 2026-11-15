@@ -30,7 +30,12 @@ import numpy as np
 import pandas as pd
 import yfinance as yf
 
-sys.path.insert(0, "/app")
+# Yalnız betik olarak çalıştırılınca (15.11.2026). Bu modül canlı koddan da
+# içe aktarılıyor (golge_sinav, ml_live); koşulsuz insert(0) yolun başına
+# /app koyuyor ve başka bir dizindeki kopyadan koşan testler sonraki her
+# içe aktarmada /app'teki ESKİ modülleri alıyordu.
+if __name__ == "__main__" and "/app" not in sys.path:
+    sys.path.insert(0, "/app")
 
 from ml.config import FEATURE_NAMES, HORIZON, LGBM_PARAMS, ML_DIR, TRANSACTION_COST_PCT
 from ml.features import compute_features, fetch_context

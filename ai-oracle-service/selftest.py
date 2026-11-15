@@ -33,6 +33,7 @@ from ml.config import (
     JOB_OVERDUE_HOURS,
     META_FILE,
     ML_DIR,
+    POZISYON_BOYUTU,
     PREDICTION_LOG,
     PROMOTION_LOG,
     FEATURE_LOG_FILE,
@@ -550,15 +551,21 @@ def i12_calibrator_matches_reality(now) -> dict:
         return _warn("I12", t, "gün düzeyi istatistik yok — sağlık kontrolü eski sürüm")
 
     # Kalibratör canlıda gerçekten boyutlandırmayı besliyor mu?
+    # 15.11.2026: boyut sabitse (config POZISYON_BOYUTU) beslemiyor — p_cal
+    # kolonu yine yazılıyor (ekrandaki güven, EV kapısı), o yüzden kolonun
+    # varlığı tek başına ölçüt değil.
     rows = _read_csv(PREDICTION_LOG)
-    uses_cal = any((r.get("p_cal") or "").strip() for r in rows[-200:])
+    uses_cal = (POZISYON_BOYUTU == "kelly"
+                and any((r.get("p_cal") or "").strip() for r in rows[-200:]))
 
     if st == "OK":
         return _ok("I12", t, f"gün düzeyi uyumlu (gözlenen %{obs*100:.1f} · "
                              f"kalibratör %{pred*100:.1f}, t={tstat:+.2f}, {nd} gün)")
     if not uses_cal:
-        return _warn("I12", t, f"kalibratör sapmış (t={tstat:+.2f}) ama canlıda "
-                               f"kullanılmıyor — boyutlandırma etkilenmiyor")
+        return _warn("I12", t, f"kalibratör %{pred*100:.1f} diyor, {nd} günde gözlenen "
+                               f"%{obs*100:.1f} (t={tstat:+.2f}) — pozisyon boyutu sabit "
+                               f"olduğu için boyutlandırma etkilenmiyor; ekrandaki güven "
+                               f"yüzdesi bu olasılık")
     return _fail("I12", t,
                  f"kalibratör %{pred*100:.1f} diyor, {nd} günde gözlenen %{obs*100:.1f} "
                  f"(t={tstat:+.2f}) — Kelly bu sapmış olasılıkla boyutlandırıyor. "
@@ -778,6 +785,10 @@ ACTIONS: dict[tuple[str, str], str] = {
     ("I12", "FAIL"): "Kalibratör gerçekleşen sonuçlarla uyuşmuyor; güven yüzdeleri ve "
                      "pozisyon boyutları ŞİŞMİŞ olabilir. 'Doğrulama Çalıştır' ile "
                      "kalibratörü tazeleyin.",
+    ("I12", "WARN"): "Acil değil: pozisyon boyutu sabit, kalibratör boyutlandırmayı "
+                     "beslemiyor. Sapma tek bir piyasa döneminden okunuyorsa "
+                     "(ör. Ekim 2026 çöküşü) kalibratörü tazelemek sorunu çözmez — "
+                     "çöküş dışı bir dönem değerlendirilene kadar bekleyin.",
     ("I12", "SKIP"): "Yapılacak bir şey yok — yeni kalibratörün sonuçları birikiyor. "
                      "Bir tahmin ancak ~20 gün sonra yargılanabildiği için ilk dürüst "
                      "okuma birkaç hafta sürer. Bu sürede 'Doğrulama Çalıştır'a "

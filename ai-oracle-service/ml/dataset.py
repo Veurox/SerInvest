@@ -55,6 +55,12 @@ def build_dataset(period: str = HISTORY_PERIOD, verbose: bool = True) -> pd.Data
 
             part = feat.copy()
             part["label"]  = lab.values
+            # 10 günlük kapanıştan kapanışa getiri — canlı değerlendirmenin 2.
+            # alanıyla AYNI tanım. Terfi sınavı modelleri bununla SIRALAMA
+            # üzerinden karşılaştırır (15.11.2026). ÖZELLİK DEĞİL: modeller
+            # yalnız FEATURE_NAMES görür.
+            close = df["Close"].squeeze().astype(float)
+            part["ileri"]  = (close.shift(-HORIZON) / close - 1).values
             part["date"]   = df.index
             part["symbol"] = sym
             # Son HORIZON satır etiketlenemez (gelecek yok) + NÖTR çıkar

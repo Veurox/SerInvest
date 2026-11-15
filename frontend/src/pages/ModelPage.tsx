@@ -200,6 +200,17 @@ export default function ModelPage() {
   const baseRate = live?.base_rate ?? null
   const lift     = baseRate != null && hit != null ? hit - baseRate : null
 
+  // 15.11.2026: asıl ölçüt SIRALAMA (bu şampiyonun döneminde). AL isabeti
+  // piyasanın yönünü ölçüyor; sıralama her gün bütün hisseleri kullanır.
+  const sira = live?.champion?.siralama ?? null
+  const siraSonuc = !sira ? null
+    : sira.spearman.ort == null || sira.spearman.t == null
+      ? { txt: `henüz ölçülemiyor (${sira.gun} değerlendirilmiş gün)`, tone: 'var(--text-muted)' }
+    : sira.spearman.t >= 2 ? { txt: 'hisseleri anlamlı biçimde doğru sıralıyor', tone: 'var(--profit)' }
+    : sira.spearman.t <= -2 ? { txt: 'hisseleri anlamlı biçimde TERS sıralıyor', tone: 'var(--loss)' }
+    : { txt: 'sıralaması şanstan ayırt edilemiyor', tone: 'var(--warning)' }
+  const netGetiri = live?.al_net_getiri ?? null
+
   const skill = lift == null ? null
     : lift >= 0.03 ? { txt: 'Model tabanı belirgin geçiyor', tone: 'var(--profit)' }
     : lift >= 0.005 ? { txt: 'Model tabanı hafif geçiyor', tone: 'var(--warning)' }
@@ -241,8 +252,9 @@ export default function ModelPage() {
           <li>
             Model <b style={{ color: 'var(--text-primary)' }}>{trDate(trained)}</b> tarihinde eğitildi
             {ageDays != null && <> (<b>{ageDays} gün</b> önce)</>} ve <b>o günden beri değişmedi</b>.
-            {' '}Model yalnızca {cfg.schedule.promote} korumalı terfide, rakip {cfg.promotion.windows} bağımsız
-            pencerede kazanırsa değişir.
+            {' '}Model yalnızca {cfg.schedule.promote} korumalı terfide, rakip şampiyonun görmediği
+            günlerde hisseleri anlamlı biçimde daha iyi sıralarsa (son {cfg.promotion.windows} dönemin
+            çoğunda önde, t ≥ {fmt(cfg.promotion.min_t, 0)}) değişir.
           </li>
           {cal && (
             <li>
@@ -258,6 +270,23 @@ export default function ModelPage() {
               {baseRate != null && <> — ama “hepsini alsaydık” tabanı <b>{pct(baseRate)}</b> idi</>}.
               {skill && <> <b style={{ color: skill.tone }}>{skill.txt}.</b></>}
               {lift != null && <span style={{ color: 'var(--text-muted)' }}> (fark {fmt(lift * 100, 1)} puan)</span>}
+            </li>
+          )}
+          {sira && siraSonuc && (
+            <li>
+              <b style={{ color: 'var(--text-primary)' }}>Asıl ölçüt, sıralama:</b> bu model
+              {sira.spearman.ort != null && <>
+                {' '}{sira.gun} günde, skoru ile 10 günlük getiri arasındaki günlük korelasyon
+                ortalaması <b>{fmt(sira.spearman.ort, 3)}</b> (t {fmt(sira.spearman.t, 2)}) —</>}
+              {' '}<b style={{ color: siraSonuc.tone }}>{siraSonuc.txt}</b>.
+            </li>
+          )}
+          {netGetiri != null && (
+            <li>
+              AL sinyallerinin maliyet sonrası ortalama gerçekleşen getirisi{' '}
+              <b style={{ color: netGetiri > 0 ? 'var(--profit)' : 'var(--loss)' }}>
+                {oranYuzde(netGetiri, 2, true)}</b>
+              {' '}({live?.al_net_n} sinyal, bütün modeller) — {netGetiri > 0 ? 'kârlı' : 'zararlı'}.
             </li>
           )}
           <li>
@@ -511,8 +540,15 @@ export default function ModelPage() {
               h: 'Walk-forward: modelin hiç görmediği geçmiş dönemlerde yönü bilme oranı' },
             { k: 'Geçmiş sınav — AL isabeti', v: pct(info?.walkforward?.buy_precision),
               h: 'AL dediğinde hedefe önce değme oranı (geçmiş sınavda)' },
-            { k: 'Kâr eşiği', v: pct(info?.walkforward?.breakeven_precision),
-              h: 'Bu oranın ÜSTÜ kârlı. Hedef stoptan büyük olduğu için %50 gerekmiyor' },
+            // 15.11.2026: gerçekleşen kazanç/kayıptan. Eski kart "hedef stoptan büyük
+            // olduğu için %50 gerekmiyor" diyordu (%42) — işlemlerin çoğu hedefe değil
+            // süre sonuna varıyor; ölçülen kazanç/kayıp 1,2:1, başabaş %46,7.
+            { k: 'Kâr eşiği (gerçekleşen)', v: pct(live?.breakeven),
+              h: live?.breakeven_kaynak === 'gerçekleşen' && live.odeme
+                ? `Kârlı olmak için isabet en az bu olmalı. Gerçekleşen ortalama kazanç `
+                  + `${oranYuzde(live.odeme.ort_kazanc, 1, true)}, kayıp ${oranYuzde(live.odeme.ort_kayip, 1)}. `
+                  + `Hedefin tam vurulacağını varsayan eski hesap ${pct(live.breakeven_ideal)} diyordu.`
+                : 'Henüz yeterli sonuç yok — hedef ve stop tam vurulursa geçerli varsayım' },
             { k: 'Ayrım gücü (AUC)', v: info?.walkforward?.auc != null ? fmt(info.walkforward.auc, 3) : '—',
               h: '0.50 = yazı-tura, 1.00 = kusursuz ayrım' },
             { k: 'Sınav örneklemi', v: (info?.walkforward?.n_predictions ?? info?.walkforward?.n_oos)?.toLocaleString('tr-TR') ?? '—',

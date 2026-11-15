@@ -47,8 +47,25 @@ def triple_barrier_label(entry, future_highs, future_lows,
     t+1..t+HORIZON arası her gün kontrol; hangi bariyere ÖNCE değerse o yön.
     Aynı gün ikisi de → muhafazakâr DOWN (gün-içi sıra bilinmez, kötü senaryo).
     """
+    return triple_barrier_exit(entry, future_highs, future_lows, final_close, atr_pct)[0]
+
+
+def triple_barrier_exit(entry, future_highs, future_lows,
+                        final_close, atr_pct) -> tuple[int, float | None]:
+    """
+    (etiket, gerçekleşen getiri). Etiket triple_barrier_label ile AYNI kuraldan.
+
+    Getiri kâğıt portföyün çıkış kuralıyla aynı (paper_trading._scan_barrier_exit):
+    önce değilen bariyerin fiyatından (TP → +TP_ATR_MULT×ATR, SL → −SL_ATR_MULT×ATR),
+    hiçbirine değmediyse ufuk sonu kapanışından. Maliyet DÜŞÜLMEZ.
+
+    Neden (15.11.2026): başabaş isabeti (%42) her kazancın tam TP'de, her kaybın
+    tam SL'de bittiğini varsayıyordu (kazanç/kayıp 1,5:1). Kâğıt portföyün 55
+    çıkışının 34'ü süre dolunca oldu, yalnız 5'i TP'den. Ölçülen (2.645 yönlü
+    sonuç, 15.11): ortalama kazanç +%7,7, kayıp −%6,3 → 1,2:1, başabaş %46,7.
+    """
     if entry is None or not np.isfinite(entry) or entry <= 0:
-        return -1
+        return -1, None
     ap = clamp_atr_pct(atr_pct)
     tp = entry * (1 + TP_ATR_MULT * ap)
     sl = entry * (1 - SL_ATR_MULT * ap)
@@ -61,21 +78,21 @@ def triple_barrier_label(entry, future_highs, future_lows,
         hit_tp = hi >= tp
         hit_sl = lo <= sl
         if hit_tp and hit_sl:
-            return 0          # muhafazakâr: aynı gün ikisi de → stop önce
+            return 0, -SL_ATR_MULT * ap      # muhafazakâr: aynı gün ikisi de → stop önce
         if hit_tp:
-            return 1
+            return 1, TP_ATR_MULT * ap
         if hit_sl:
-            return 0
+            return 0, -SL_ATR_MULT * ap
 
     # Zaman bariyeri — kapanış hareketine bak
     if final_close is None or not np.isfinite(final_close):
-        return -1
+        return -1, None
     final_ret = (final_close - entry) / entry
     if final_ret >  TIME_BARRIER_MIN_MOVE:
-        return 1
+        return 1, final_ret
     if final_ret < -TIME_BARRIER_MIN_MOVE:
-        return 0
-    return -1   # yatay → nötr
+        return 0, final_ret
+    return -1, final_ret   # yatay → nötr (işlem yine de bu getiriyle kapanır)
 
 
 def compute_labels(df: pd.DataFrame, atr_pct_series: pd.Series,

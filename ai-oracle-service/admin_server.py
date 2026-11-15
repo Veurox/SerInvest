@@ -767,8 +767,9 @@ def _admin_make_app():
         from ml.config import (
             BUY_THRESHOLD, EVAL_MIN_AGE_DAYS, HORIZON, JOB_OVERDUE_HOURS,
             KELLY_FRACTION, META_MIN_AUC, META_VETO_P, MIN_META_SAMPLES,
-            PROMOTE_MIN_EDGE, PROMOTE_MIN_FRESH_DAYS,
-            PROMOTE_MIN_SAMPLES, PROMOTE_WINDOWS, PSI_ALERT, PSI_WATCH,
+            POZISYON_BOYUTU, PROMOTE_MIN_FRESH_DAYS, PROMOTE_MIN_GUN,
+            PROMOTE_MIN_T, PROMOTE_WINDOWS, PSI_ALERT, PSI_WATCH,
+            SABIT_POZISYON_PCT,
             COVERAGE_TARGET, RISK_FILTER_DECISION_DATE, RISK_FILTER_MIN_SYMBOLS,
             RISK_FILTER_ON, RISK_FILTER_TOP_PCT,
             SL_ATR_MULT, STRONG_BUY_P, TP_ATR_MULT, TRANSACTION_COST_PCT,
@@ -782,6 +783,9 @@ def _admin_make_app():
                 "tp_atr_mult": TP_ATR_MULT, "sl_atr_mult": SL_ATR_MULT,
                 "transaction_cost_pct": TRANSACTION_COST_PCT,
                 "kelly_fraction": KELLY_FRACTION,
+                # 15.11.2026: ana defter sabit boyutla açıyor (config gerekçesi).
+                "sizing": POZISYON_BOYUTU,
+                "fixed_position_pct": SABIT_POZISYON_PCT,
             },
             "evaluation": {"min_age_days": EVAL_MIN_AGE_DAYS},
             # Faz A — kural docs/PLAN_2026-08.md §A0'da önceden çivilendi.
@@ -801,8 +805,10 @@ def _admin_make_app():
                             "min_days": monitoring.MIN_EVAL_DAYS},
             "meta":       {"min_samples": MIN_META_SAMPLES,
                            "min_auc": META_MIN_AUC, "veto_p": META_VETO_P},
-            "promotion":  {"min_edge": PROMOTE_MIN_EDGE,
-                           "min_samples": PROMOTE_MIN_SAMPLES,
+            # 15.11.2026: terfi ölçütü günlük sıralama farkı (ml_live.terfi_karari).
+            "promotion":  {"metric": "siralama",
+                           "min_t": PROMOTE_MIN_T,
+                           "min_days": PROMOTE_MIN_GUN,
                            "min_fresh_days": PROMOTE_MIN_FRESH_DAYS,
                            "windows": PROMOTE_WINDOWS},
             "jobs":       {"overdue_hours": JOB_OVERDUE_HOURS},
@@ -1036,6 +1042,11 @@ def _admin_make_app():
                             "windows_won": r.get("challenger_wins"),
                             "windows_total": r.get("comparable_windows"),
                             "pooled_precision": r.get("pooled_precision") or r.get("challenger_precision"),
+                            # 15.11.2026'dan beri karar ölçütü: günlük sıralama farkı
+                            "olcut": r.get("olcut") or "isabet",
+                            "ic_fark": (r.get("ic_fark") or {}).get("ort"),
+                            "ic_fark_t": (r.get("ic_fark") or {}).get("t"),
+                            "test_gun": r.get("test_gun"),
                         })
             except Exception:
                 pass
@@ -1244,6 +1255,15 @@ def _admin_make_app():
                 "total_correct":   stats.get("al_correct", 0),
                 "last_eval":       (stats.get("last_eval") or "")[:16],
                 "breakeven":       stats.get("breakeven_precision"),
+                # 15.11.2026: başabaş gerçekleşen kazanç/kayıptan; kârlılık AL
+                # başına ortalama net getiriden; asıl ölçüt sıralama.
+                "breakeven_ideal": stats.get("breakeven_ideal"),
+                "breakeven_kaynak": stats.get("breakeven_kaynak"),
+                "odeme":           stats.get("odeme"),
+                "al_net_getiri":   stats.get("al_net_getiri"),
+                "al_net_n":        stats.get("al_net_n", 0),
+                "profitable":      stats.get("profitable"),
+                "siralama":        stats.get("siralama"),
                 "al_signals":      stats.get("al_signals", 0),
                 # Canlı taban çizgisi + lift (07/2026): model mi, piyasa mı?
                 "base_rate":       stats.get("base_rate"),

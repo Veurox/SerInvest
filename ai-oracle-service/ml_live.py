@@ -34,14 +34,16 @@ from ml.config import (
     MAX_TRAIN_ROWS,
     META_FILE,
     ML_DIR,
+    POZISYON_BOYUTU,
     PREDICTION_LOG,
-    PROMOTE_MIN_EDGE,
     PROMOTE_MIN_FRESH_DAYS,
-    PROMOTE_MIN_SAMPLES,
+    PROMOTE_MIN_GUN,
+    PROMOTE_MIN_T,
     PROMOTE_MIN_WINDOW_DAYS,
     PROMOTION_LOG,
     REGIME_EMA_SPAN,
     REGIME_FILTER,
+    SABIT_POZISYON_PCT,
     SIZE_P_FULL,
     SL_ATR_MULT,
     STRONG_BUY_P,
@@ -58,13 +60,14 @@ from ml.calibration import calibrate, expected_R, kelly_size, load_calibrator
 from ml.config import (COVERAGE_TARGET, EV_FILTER, META_ENABLED, META_VETO_P,
                        PROMOTE_WINDOWS, RISK_FILTER_ON)
 import ml.golge_sinav as golge_sinav
+from ml.experiment_faz3 import gunluk_olcutler, nw
 import ml.meta as meta
 import ml.monitoring as monitoring
 import ml.progress as progress
 import ml.registry as registry
 import ml.risk_filter as risk_filter
 from ml.features import compute_features, fetch_context, xsec_rank_frame, xsec_rank_latest
-from ml.labels import clamp_atr_pct, triple_barrier_label
+from ml.labels import clamp_atr_pct, triple_barrier_exit
 from ml.model import feature_importance, train_model
 from ml.universe import load_universe
 
@@ -78,7 +81,7 @@ ML_STATS_FILE = ML_DIR / "live_accuracy.json"   # 10g canlı doğruluk özeti
 MAX_POSITION_PCT = 0.10 # tek pozisyon tavanı
 
 # Gölge defter (Faz A1) pozisyon boyutu: EŞİT AĞIRLIK.
-# Ana defter Kelly ile boyutlandırıyor; gölge taban tanımı
+# Ana defter sabit boyutla açıyor (15.11.2026'ya dek Kelly); gölge taban tanımı
 # ml/experiment_lowvol.py'deki "eşit ağırlık" ile AYNI olmalı ki
 # 2027-02-12'deki karşılaştırma çevrimdışı ölçümle aynı dili konuşsun.
 SHADOW_POSITION_PCT = round(1.0 / paper_trading.MAX_OPEN_POSITIONS, 4)
@@ -273,14 +276,20 @@ def _position_size(p: float, p_cal: float | None = None) -> float:
     """
     AL için pozisyon boyutu; eşik altı 0. Tek pozisyon tavanı %10.
 
-    Faz 2 (07/2026): kalibratör varsa kesirli Kelly (p_cal ile) — boyut artık
-    gerçek olasılığa oranlı. Kalibratör yoksa eski doğrusal rampa (fallback):
+    15.11.2026: varsayılan SABİT boyut (config POZISYON_BOYUTU, gerekçe orada).
+    Kalibratör ham p'nin büyük kısmında düz olduğu için Kelly bilgi katmıyor,
+    uçlarda ise ölçümün yanlışladığı olasılıkla boyutu ikiye katlıyordu.
+
+    "kelly" seçilirse eski davranış — Faz 2 (07/2026): kalibratör varsa kesirli
+    Kelly (p_cal ile). Kalibratör yoksa doğrusal rampa (fallback):
     [BUY_THRESHOLD → SIZE_P_FULL]; kalibre edilmemiş LGBM canlıda 0.70+
     üretmediği için eski 0.90 tavanı fiilen %1'lik pozisyonlar doğuruyordu
     (paper portföy %95 nakit kalıyordu — 06/2026 denetim bulgusu).
     """
     if p < BUY_THRESHOLD:
         return 0.0
+    if POZISYON_BOYUTU == "sabit":
+        return SABIT_POZISYON_PCT
     if p_cal is not None:
         return kelly_size(p_cal, MAX_POSITION_PCT)
     frac = (p - BUY_THRESHOLD) / (SIZE_P_FULL - BUY_THRESHOLD)
@@ -1273,6 +1282,70 @@ def giris_gunu(row: dict, ts: datetime.datetime) -> datetime.date:
     return ts.date()
 
 
+def _sonuc(row: dict, ts: datetime.datetime, dfw: pd.DataFrame | None,
+           atr_pct: float | None) -> tuple[str, float, float, float] | None:
+    """
+    Bir tahminin sonucu: (etiket, 10g kapanış getirisi, gerçekleşen işlem
+    getirisi, giriş fiyatı). Ufuk kapanmamışsa ya da veri yoksa None.
+
+    evaluate_ml ve cikis_getirisi_doldur ORTAK kullanır (15.11.2026) — pencere
+    ve giriş kuralı iki yerde yazılınca ayrışırdı.
+
+    DÜZELTME TABANI TEKLİĞİ (09/2026 kod incelemesi).
+
+    Eskiden giriş fiyatı LOGDAN (tahmin anında yazılan değer), bariyer
+    barları ise ŞİMDİ `auto_adjust=True` ile iniyordu. Araya temettü
+    veya bedelsiz girerse yfinance geçmiş fiyatları geriye dönük aşağı
+    çeker; log'daki giriş eski tabanda kalır. Sonuç: hisse düşmüş gibi
+    görünür ve SAHTE SL tetiklenir — canlı isabet sistematik olarak
+    aşağı yanlı olurdu. BIST'te temettü ve bedelsiz sık olduğu için
+    bu "eninde sonunda" değil "her ilkbahar" ısıran bir hatadır.
+
+    Çözüm: girişi de AYNI indirmeden al. İki taraf tek düzeltme
+    tabanında olunca olay ne olursa olsun bariyerler tutarlı kalır.
+    Pencere tahmin GÜNÜNDEN başlar; giriş o günün kapanışıdır ve
+    gelecek barlar bir SONRAKİ günden itibaren sayılır (etiketleme
+    tanımıyla aynı: ml/labels.py `i+1`).
+    Geriye tampon: tahmin hafta sonu/tatilde loglanmış olabilir; o
+    zaman giriş barı ÖNCEKİ işlem günüdür. İlk satırı körlemesine
+    giriş saymak Pazartesi'yi giriş yapardı.
+    """
+    if dfw is None or dfw.empty:
+        return None
+    if isinstance(dfw.columns, pd.MultiIndex):
+        dfw = dfw.copy()
+        dfw.columns = dfw.columns.droplevel(1)
+
+    idx = pd.to_datetime(dfw.index)
+    try:
+        idx = idx.tz_localize(None)
+    except (TypeError, AttributeError):
+        pass
+    gunler = np.asarray(idx.normalize())
+    pred_gun = np.datetime64(giris_gunu(row, ts))
+    oncekiler = np.where(gunler <= pred_gun)[0]
+    if len(oncekiler) == 0:
+        return None
+    i0 = int(oncekiler[-1])          # giriş barı = tahmin gününde ya da öncesinde
+
+    highs_all  = np.asarray(dfw["High"],  dtype=float).flatten()
+    lows_all   = np.asarray(dfw["Low"],   dtype=float).flatten()
+    closes_all = np.asarray(dfw["Close"], dtype=float).flatten()
+    if len(closes_all) <= i0 + HORIZON:
+        return None                   # ufuk henüz kapanmamış — dokunma
+
+    entry = float(closes_all[i0])
+    # Pencere ml/labels.py ile BİREBİR aynı: i+1 .. i+HORIZON
+    highs  = highs_all[i0 + 1 : i0 + 1 + HORIZON]
+    lows   = lows_all[i0 + 1 : i0 + 1 + HORIZON]
+    final_close = float(closes_all[i0 + HORIZON])
+
+    ret = (final_close - entry) / entry if entry else 0.0
+    lab, cikis = triple_barrier_exit(entry, highs, lows, final_close, atr_pct)
+    actual = "UP" if lab == 1 else "DOWN" if lab == 0 else "NEUTRAL"
+    return actual, ret, (cikis if cikis is not None else ret), entry
+
+
 def evaluate_ml():
     """
     Bekleyen tahminleri 10g triple-barrier ile değerlendirir (model tanımıyla AYNI).
@@ -1324,58 +1397,15 @@ def evaluate_ml():
         try:
             atr_pct = float(row.get("atr_pct") or 0.0) or None
             yf_sym  = row["yf_sym"]
-            # DÜZELTME TABANI TEKLİĞİ (09/2026 kod incelemesi).
-            #
-            # Eskiden giriş fiyatı LOGDAN (tahmin anında yazılan değer), bariyer
-            # barları ise ŞİMDİ `auto_adjust=True` ile iniyordu. Araya temettü
-            # veya bedelsiz girerse yfinance geçmiş fiyatları geriye dönük aşağı
-            # çeker; log'daki giriş eski tabanda kalır. Sonuç: hisse düşmüş gibi
-            # görünür ve SAHTE SL tetiklenir — canlı isabet sistematik olarak
-            # aşağı yanlı olurdu. BIST'te temettü ve bedelsiz sık olduğu için
-            # bu "eninde sonunda" değil "her ilkbahar" ısıran bir hatadır.
-            #
-            # Çözüm: girişi de AYNI indirmeden al. İki taraf tek düzeltme
-            # tabanında olunca olay ne olursa olsun bariyerler tutarlı kalır.
-            # Pencere tahmin GÜNÜNDEN başlar; giriş o günün kapanışıdır ve
-            # gelecek barlar bir SONRAKİ günden itibaren sayılır (etiketleme
-            # tanımıyla aynı: ml/labels.py `i+1`).
-            # Geriye tampon: tahmin hafta sonu/tatilde loglanmış olabilir; o
-            # zaman giriş barı ÖNCEKİ işlem günüdür. İlk satırı körlemesine
-            # giriş saymak Pazartesi'yi giriş yapardı.
+            # Pencere, giriş ve düzeltme tabanı kuralları: _sonuc.
             win_start = (ts - datetime.timedelta(days=10)).strftime("%Y-%m-%d")
             win_end   = (ts + datetime.timedelta(days=HORIZON + 12)).strftime("%Y-%m-%d")
             dfw = yf.download(yf_sym, start=win_start, end=win_end, interval="1d",
                               auto_adjust=True, progress=False, threads=False)
-            if dfw is None or dfw.empty:
+            sonuc = _sonuc(row, ts, dfw, atr_pct)
+            if sonuc is None:
                 continue
-            if isinstance(dfw.columns, pd.MultiIndex):
-                dfw.columns = dfw.columns.droplevel(1)
-
-            idx = pd.to_datetime(dfw.index)
-            try:
-                idx = idx.tz_localize(None)
-            except (TypeError, AttributeError):
-                pass
-            gunler = np.asarray(idx.normalize())
-            pred_gun = np.datetime64(giris_gunu(row, ts))
-            oncekiler = np.where(gunler <= pred_gun)[0]
-            if len(oncekiler) == 0:
-                continue
-            i0 = int(oncekiler[-1])          # giriş barı = tahmin gününde ya da öncesinde
-
-            highs_all  = np.asarray(dfw["High"],  dtype=float).flatten()
-            lows_all   = np.asarray(dfw["Low"],   dtype=float).flatten()
-            closes_all = np.asarray(dfw["Close"], dtype=float).flatten()
-            if len(closes_all) <= i0 + HORIZON:
-                continue                      # ufuk henüz kapanmamış — dokunma
-
-            # Giriş fiyatı AYNI indirmeden: log'daki değil. Böylece giriş ve
-            # bariyerler tek düzeltme tabanında olur.
-            entry = float(closes_all[i0])
-            # Pencere ml/labels.py ile BİREBİR aynı: i+1 .. i+HORIZON
-            highs  = highs_all[i0 + 1 : i0 + 1 + HORIZON]
-            lows   = lows_all[i0 + 1 : i0 + 1 + HORIZON]
-            final_close = float(closes_all[i0 + HORIZON])
+            actual, ret, cikis, entry = sonuc
 
             # Gözlemlenebilirlik: log'daki fiyatla bugünkü düzeltilmiş fiyat
             # ayrışmışsa araya kurumsal işlem (temettü/bedelsiz) girmiştir.
@@ -1388,10 +1418,10 @@ def evaluate_ml():
             except Exception:
                 pass
 
-            ret = (final_close - entry) / entry if entry else 0.0
-            lab = triple_barrier_label(entry, highs, lows, final_close, atr_pct)
-            actual = "UP" if lab == 1 else "DOWN" if lab == 0 else "NEUTRAL"
-            row["eval"] = f"{actual}|{ret:.4f}"
+            # "etiket|10g kapanış getirisi|gerçekleşen işlem getirisi" (15.11.2026).
+            # Üçüncü alan kâğıt portföyün çıkış kuralıyla (bariyer fiyatı ya da
+            # ufuk sonu); okuyucular [0] ve [1]'e baktığı için geriye uyumlu.
+            row["eval"] = f"{actual}|{ret:.4f}|{cikis:.4f}"
             updated = True
             time.sleep(0.4)
         except Exception as e:
@@ -1407,6 +1437,10 @@ def evaluate_ml():
                     f"alındığı için sonuç bozulmadı. Örnek: {ornek}", "INFO")
 
     progress.finish(_ptok, True, f"{_pdone} olgun tahmin yargılandı")
+    try:
+        cikis_getirisi_doldur()
+    except Exception as e:
+        print(f"[ml eval] gerçekleşen işlem getirisi tamamlanamadı: {e}")
     rebuild_ml_stats()
 
     # Gölge sınav raporu da yeni değerlendirmelerle tazelenir (PLAN §4e).
@@ -1424,16 +1458,189 @@ def evaluate_ml():
         print(f"[meta] eğitim denemesi hatası: {e}")
 
 
+def cikis_getirisi_doldur() -> dict:
+    """
+    Değerlendirilmiş ama gerçekleşen işlem getirisi (eval'in 3. alanı) olmayan
+    satırları tamamlar (15.11.2026). Etiket ve 10g getirisi DEĞİŞMEZ — geçmiş
+    yargılara dokunulmaz, yalnız eksik alan eklenir. Sembol başına tek indirme.
+
+    İndirme başarısızsa satır işaretlenmez (sonraki değerlendirmede yeniden
+    denenir); veri var ama sonuç hesaplanamıyorsa boş 3. alan yazılır ki her
+    akşam yeniden denenmesin.
+
+    Bugünkü hesabın etiketi kayıtlıdan farklıysa da 3. alan BOŞ kalır: ilk
+    çalıştırmada 3.299 satırın 158'i böyleydi — çoğu 18.10.2026 giriş günü
+    düzeltmesinden önce, bir gün kaymış girişle yargılanmıştı. Getiri yazılsa
+    etiketle çelişirdi (UP etiketli satıra stop getirisi).
+    """
+    if not PREDICTION_LOG.exists():
+        return {"eksik": 0, "doldurulan": 0}
+    with open(PREDICTION_LOG, "r", encoding="utf-8") as f:
+        eksik = [r for r in csv.DictReader(f)
+                 if r.get("eval") and len(r["eval"].split("|")) == 2]
+    if not eksik:
+        return {"eksik": 0, "doldurulan": 0}
+
+    gruplar: dict[str, list[dict]] = {}
+    for r in eksik:
+        gruplar.setdefault(r.get("yf_sym") or "", []).append(r)
+    hesap: dict[tuple[str, str], str] = {}
+    uyusmaz = 0
+    for yf_sym, grup in gruplar.items():
+        zamanlar = []
+        for r in grup:
+            try:
+                zamanlar.append(datetime.datetime.fromisoformat(r["timestamp"]))
+            except Exception:
+                pass
+        if not yf_sym or not zamanlar:
+            continue
+        bas = (min(zamanlar) - datetime.timedelta(days=10)).strftime("%Y-%m-%d")
+        son = (max(zamanlar) + datetime.timedelta(days=HORIZON + 12)).strftime("%Y-%m-%d")
+        try:
+            dfw = yf.download(yf_sym, start=bas, end=son, interval="1d",
+                              auto_adjust=True, progress=False, threads=False)
+        except Exception as e:
+            print(f"  [ml eval] {yf_sym} indirilemedi: {e}")
+            continue
+        if dfw is None or dfw.empty:
+            continue
+        for r in grup:
+            try:
+                sonuc = _sonuc(r, datetime.datetime.fromisoformat(r["timestamp"]), dfw,
+                               float(r.get("atr_pct") or 0.0) or None)
+            except Exception:
+                sonuc = None
+            if sonuc is None:
+                hesap[kayit_anahtari(r)] = ""
+                continue
+            if sonuc[0] != r["eval"].split("|")[0].strip():
+                uyusmaz += 1          # eski etiket korunur, getiri kullanılmaz
+                hesap[kayit_anahtari(r)] = ""
+                continue
+            hesap[kayit_anahtari(r)] = f"{sonuc[2]:.4f}"
+        time.sleep(0.3)
+
+    n = 0
+    with _LOG_LOCK:
+        with open(PREDICTION_LOG, "r", encoding="utf-8") as f:
+            okuyucu = csv.DictReader(f)
+            alanlar = list(okuyucu.fieldnames or _LOG_FIELDS)
+            rows = list(okuyucu)
+        for r in rows:
+            ev = r.get("eval") or ""
+            k = kayit_anahtari(r)
+            if k in hesap and len(ev.split("|")) == 2:
+                r["eval"] = f"{ev}|{hesap[k]}"
+                n += 1
+        if n:
+            atomic.write_csv(PREDICTION_LOG, alanlar, rows)
+    if n:
+        send_syslog(f"[ml eval] {n} eski değerlendirmeye gerçekleşen işlem getirisi eklendi"
+                    + (f" ({uyusmaz} satırda bugünkü hesap kayıtlı etiketten farklı — "
+                       f"etiket korundu, getirisi kullanılmayacak)" if uyusmaz else ""), "INFO")
+    return {"eksik": len(eksik), "doldurulan": n, "uyusmaz": uyusmaz}
+
+
 def _breakeven_precision() -> float:
+    """VARSAYIMSAL başabaş: her kazanç tam TP'de, her kayıp tam SL'de biterse.
+    15.11.2026'dan beri yalnız karşılaştırma için; asıl değer gerceklesen_basabas."""
     cost_units = TRANSACTION_COST_PCT / 0.02
     return (SL_ATR_MULT + cost_units) / (TP_ATR_MULT + SL_ATR_MULT)
 
 
-def _era_stats(rows: list[dict], breakeven: float) -> dict:
+def _etiket(r: dict) -> str:
+    return (r.get("eval") or "").split("|")[0].strip()
+
+
+def _cikis(r: dict) -> float | None:
+    """Gerçekleşen işlem getirisi (eval'in 3. alanı); yoksa None."""
+    parts = (r.get("eval") or "").split("|")
+    if len(parts) < 3 or not parts[2].strip():
+        return None
+    try:
+        return float(parts[2])
+    except ValueError:
+        return None
+
+
+def gerceklesen_basabas(rows: list[dict], en_az: int = 30) -> dict:
     """
-    Bir satır kümesi için AL precision + TABAN ÇİZGİSİ + lift.
+    Gerçekleşen kazanç ve kayıptan başabaş isabeti (15.11.2026).
+
+    İsabet = UP / (UP + DOWN). Ortalama UP getirisi W, ortalama DOWN getirisi
+    L (negatif) iken başabaş p·W + (1−p)·L = maliyet noktasıdır:
+        p* = (maliyet − L) / (W − L)
+    Eski formül W = +3 ATR, L = −2 ATR varsayıyordu (%42). Getirilerin büyüklüğü
+    bariyer geometrisi ve süre çıkışlarıyla belirlenir, modelin AL deyip
+    dememesiyle değil; bu yüzden AL alt kümesi (birkaç düzine) yerine bütün
+    değerlendirilmiş tahminler kullanılır. Yetersizse basabas None.
+    """
+    up = [c for r in rows if _etiket(r) == "UP" and (c := _cikis(r)) is not None]
+    dn = [c for r in rows if _etiket(r) == "DOWN" and (c := _cikis(r)) is not None]
+    out = {"basabas": None, "ort_kazanc": None, "ort_kayip": None,
+           "n_up": len(up), "n_down": len(dn), "maliyet": TRANSACTION_COST_PCT}
+    if len(up) < en_az or len(dn) < en_az:
+        return out
+    w, l_ = float(np.mean(up)), float(np.mean(dn))
+    if w <= l_:
+        return out
+    out.update(basabas=round((TRANSACTION_COST_PCT - l_) / (w - l_), 4),
+               ort_kazanc=round(w, 4), ort_kayip=round(l_, 4))
+    return out
+
+
+_BOS_GUNLUK = pd.DataFrame(columns=["date", "spearman", "fazla10"])
+
+
+def _gunluk(P: pd.DataFrame) -> pd.DataFrame:
+    """gunluk_olcutler; hiçbir günde yeterli hisse yoksa boş çerçeve."""
+    if P.empty:
+        return _BOS_GUNLUK
+    try:
+        return gunluk_olcutler(P)
+    except KeyError:                  # boş satır listesi → "date" kolonu yok
+        return _BOS_GUNLUK
+
+
+def siralama_olcutleri(rows: list[dict]) -> dict:
+    """
+    ASIL ÖLÇÜT (15.11.2026): model hisseleri doğru SIRALIYOR mu?
+
+    Her gün p_up ile gerçekleşen 10 günlük getiri arasında Spearman; en yüksek
+    skorlu %10'un o günün ortalamasına göre fazlası. Gölge sınavla (§4e) ve
+    Faz 3 deneyiyle AYNI fonksiyonlar (gunluk_olcutler, nw — NW gecikme 9).
+    AL isabetinden farkı: piyasanın yönünden bağımsız ve her gün 50 hisseyi
+    kullanır; rejim kapısı açıkken de ölçülür.
+    """
+    kayit = []
+    for r in rows:
+        parts = (r.get("eval") or "").split("|")
+        if len(parts) < 2:
+            continue
+        try:
+            kayit.append({"date": kayit_anahtari(r)[1], "symbol": r.get("symbol"),
+                          "skor": float(r["p_up"]), "ileri": float(parts[1])})
+        except (KeyError, ValueError):
+            continue
+    g = _gunluk(pd.DataFrame(kayit))
+    return {"gun": int(len(g)),
+            "spearman": nw(g["spearman"]), "en_iyi_10_fazla": nw(g["fazla10"]),
+            "ilk_gun": str(g["date"].min()) if len(g) else None,
+            "son_gun": str(g["date"].max()) if len(g) else None}
+
+
+def _era_stats(rows: list[dict]) -> dict:
+    """
+    Bir satır kümesi için AL precision + TABAN ÇİZGİSİ + lift + net getiri.
     Taban = TÜM değerlendirilen tahminlerin (AL+NÖTR) UP oranı — "model olmasa
     hepsini alsaydık" precision'ı. lift = model becerisinin canlı ölçüsü.
+
+    profitable (15.11.2026): AL sinyallerinin maliyet sonrası ORTALAMA
+    gerçekleşen getirisi > 0. Eskiden "isabet > %42" idi; %42 her kazancın
+    tam TP'de bittiğini varsayıyordu ve %43,9 isabete "kârlı" diyordu — aynı
+    dönemde kâğıt portföy zarardaydı. Nötr biten AL'ler de sayılır (işlem
+    yine açılıp kapanır, maliyeti ödenir).
     """
     al_total = al_eval = al_correct = 0
     all_eval = all_up = 0
@@ -1449,19 +1656,24 @@ def _era_stats(rows: list[dict], breakeven: float) -> dict:
                 al_eval += 1
                 if actual == "UP":
                     al_correct += 1
+    net = [c - TRANSACTION_COST_PCT for r in rows
+           if r.get("rec_dir") == "BUY" and (c := _cikis(r)) is not None]
     out = {
         "al_signals": al_total, "al_evaluated": al_eval, "al_correct": al_correct,
         "al_precision": None, "evaluated_all": all_eval,
         "base_rate": None, "lift": None, "profitable": None,
+        "al_net_n": len(net), "al_net_getiri": None,
     }
     if all_eval > 0:
         out["base_rate"] = round(all_up / all_eval, 4)
     if al_eval > 0:
         prec = al_correct / al_eval
         out["al_precision"] = round(prec, 4)
-        out["profitable"]   = bool(prec > breakeven)
         if out["base_rate"] is not None:
             out["lift"] = round(prec - out["base_rate"], 4)
+    if net:
+        out["al_net_getiri"] = round(float(np.mean(net)), 5)
+        out["profitable"] = bool(np.mean(net) > 0)
     return out
 
 
@@ -1471,13 +1683,15 @@ def rebuild_ml_stats() -> dict:
     İki dönem: TÜM ZAMANLAR + MEVCUT ŞAMPİYON (eski modelin sinyalleri yeni
     modelin metriğini kirletmesin — 07/2026 xsec_rank geçişi sonrası kritik).
     """
-    be = round(_breakeven_precision(), 4)
+    be_ideal = round(_breakeven_precision(), 4)
     champ_since = (champion_meta() or {}).get("trained_at") or None
     stats = {
         "horizon": HORIZON, "buy_threshold": BUY_THRESHOLD,
         "al_signals": 0, "al_evaluated": 0, "al_correct": 0,
         "al_precision": None, "evaluated_all": 0, "base_rate": None, "lift": None,
-        "breakeven_precision": be, "profitable": None,
+        "breakeven_precision": be_ideal, "breakeven_ideal": be_ideal,
+        "breakeven_kaynak": "varsayım", "odeme": None, "profitable": None,
+        "al_net_n": 0, "al_net_getiri": None, "siralama": None,
         "n_total": 0, "champion_since": champ_since, "champion": None,
         "last_eval": now_iso(),
     }
@@ -1490,13 +1704,20 @@ def rebuild_ml_stats() -> dict:
     stats["n_total"] = len(rows)
 
     # Tüm zamanlar (geriye dönük uyumlu üst-düzey alanlar)
-    stats.update(_era_stats(rows, be))
-    stats["breakeven_precision"] = be   # _era_stats üzerine yazmasın
+    stats.update(_era_stats(rows))
+    stats["siralama"] = siralama_olcutleri(rows)
+    # Başabaş gerçekleşenden (15.11.2026); veri yetmezse varsayımsal değer kalır.
+    gb = gerceklesen_basabas(rows)
+    stats["odeme"] = gb
+    if gb["basabas"] is not None:
+        stats["breakeven_precision"] = gb["basabas"]
+        stats["breakeven_kaynak"] = "gerçekleşen"
 
     # Mevcut şampiyon dönemi
     if champ_since:
         champ_rows = [r for r in rows if (r.get("timestamp") or "") >= champ_since]
-        stats["champion"] = _era_stats(champ_rows, be)
+        stats["champion"] = _era_stats(champ_rows)
+        stats["champion"]["siralama"] = siralama_olcutleri(champ_rows)
 
     ML_DIR.mkdir(parents=True, exist_ok=True)
     ML_STATS_FILE.write_text(json.dumps(stats, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -1522,8 +1743,50 @@ def now_iso() -> str:
 #  KORUMALI ŞAMPİYON-RAKİP (Faz 4) — körü körüne retrain YOK
 # ═════════════════════════════════════════════════════════════════════════════
 
+def _gunluk_siralama(model, df: pd.DataFrame) -> pd.DataFrame:
+    """Bir modelin test satırlarında günlük Spearman ve en iyi %10 fazlası
+    (siralama_olcutleri ile aynı fonksiyon). `ileri` = 10g kapanış getirisi."""
+    if model is None or len(df) == 0 or "ileri" not in df.columns:
+        return _BOS_GUNLUK
+    d = df[df["ileri"].notna()]
+    if d.empty:
+        return _BOS_GUNLUK
+    return _gunluk(pd.DataFrame({"date": d["date"].values,
+                                 "skor": model.predict_proba(d[FEATURE_NAMES])[:, 1],
+                                 "ileri": d["ileri"].values}))
+
+
+def terfi_karari(comparable: int, wins: int, fark: dict, n_gun: int,
+                 sampiyon_var: bool = True) -> tuple[bool, str | None]:
+    """
+    Sıralama ölçütüyle terfi kararı (15.11.2026): (terfi, ret gerekçesi).
+
+    fark = nw(günlük Spearman[rakip] − Spearman[şampiyon]), aynı günlerde.
+    Rakip terfi eder ancak:
+      • en az 2 karşılaştırılabilir pencere ve çoğunluğunda önde,
+      • fark en az PROMOTE_MIN_GUN günde ölçülmüş,
+      • ortalama fark > 0 ve Newey-West t ≥ PROMOTE_MIN_T.
+    Simetrik: iki modelin mutlak düzeyine eşik yok; yalnız aynı günlerdeki fark.
+    """
+    if comparable < 2:
+        return False, f"karşılaştırılabilir pencere {comparable} (en az 2 gerekiyor)"
+    if wins * 2 <= comparable:
+        return False, f"rakip {wins}/{comparable} pencerede önde — çoğunluk yok"
+    if not sampiyon_var:
+        return True, None
+    if n_gun < PROMOTE_MIN_GUN:
+        return False, f"sıralama farkı {n_gun} günde ölçüldü (en az {PROMOTE_MIN_GUN})"
+    if fark.get("ort") is None or fark.get("t") is None:
+        return False, "sıralama farkı ölçülemedi"
+    if fark["ort"] <= 0 or fark["t"] < PROMOTE_MIN_T:
+        return False, (f"sıralama farkı {fark['ort']:+.4f}, t {fark['t']:+.2f} "
+                       f"(gereken > 0 ve t ≥ {PROMOTE_MIN_T:g}) — anlamlı değil")
+    return True, None
+
+
 def _al_precision_on(model, df: pd.DataFrame) -> tuple[float | None, int]:
-    """Bir model + (feature+label) test seti üzerinde AL precision + AL sayısı."""
+    """Bir model + (feature+label) test seti üzerinde AL precision + AL sayısı.
+    15.11.2026'dan beri terfi kaydında yalnız BİLGİ; karar terfi_karari'nda."""
     if len(df) == 0:
         return None, 0
     proba = model.predict_proba(df[FEATURE_NAMES])[:, 1]
@@ -1572,9 +1835,12 @@ def _promote_if_better_inner(test_window_days: int = 45,
     out-of-sample olur — elma elmaya. O kadar taze veri yoksa hileli bir sonuç
     üretmek yerine dürüstçe "yetersiz" denir ve şampiyon korunur.
 
-    Terfi şartları:
-      • Rakip pencerelerin ÇOĞUNLUĞUNDA şampiyonu PROMOTE_MIN_EDGE farkla geçer
-      • Havuzlanmış AL örneği ≥ PROMOTE_MIN_SAMPLES
+    Terfi şartları (15.11.2026: SIRALAMA ölçütü — terfi_karari):
+      • Rakip pencerelerin ÇOĞUNLUĞUNDA günlük sıralama korelasyonunda önde
+      • Bütün test günlerinde fark > 0 ve Newey-West t ≥ PROMOTE_MIN_T
+    Eskiden: pencerelerin çoğunda +%2 AL isabeti ve ≥200 AL. AL isabeti
+    piyasanın yönünü ölçüyordu ve iki model aynı tarifle eğitildiği için
+    farkı gürültüydü; 03.11'de rakip iki pencerede +0,4/+0,7 puan öndeydi.
 
     ═══ KALDIRILAN ŞART (18.10.2026): "rakip isabeti ≥ %50" ═══
     Yalnız RAKİBE uygulanıyordu; şampiyonun kendi isabeti ne olursa olsun yerinde
@@ -1608,7 +1874,9 @@ def _promote_if_better_inner(test_window_days: int = 45,
         # 03.11.2026: eşik 7 → 2 gün. 7 günlük tolerans, haftalık sınavın bir
         # önceki haftanın verisini YENİDEN kullanmasına yol açıyordu: 03.11 telafisi
         # 26.10'un birebir aynısını üretti (aynı pencereler, aynı %19,0).
-        if str(cache_max) <= cutoff_s or stale_days > 2:
+        # 15.11.2026: sıralama ölçütü `ileri` (10g getiri) kolonunu ister;
+        # eski önbellekte yoksa yeniden kurulur.
+        if str(cache_max) <= cutoff_s or stale_days > 2 or "ileri" not in data.columns:
             send_syslog(f"[ml v3] Terfi için taze veri indiriliyor "
                         f"(önbellek {cache_max}, ~{stale_days} gün bayat)...", "INFO")
             progress.update(_ptok, stage="taze veri indiriliyor (birkaç dk sürebilir)")
@@ -1644,9 +1912,12 @@ def _promote_if_better_inner(test_window_days: int = 45,
 
     champion = load_champion()
     windows = []
-    chal_correct = chal_total = 0      # havuzlanmış rakip AL isabeti
+    chal_correct = chal_total = 0      # havuzlanmış rakip AL isabeti (bilgi)
     champ_correct = champ_total = 0    # aynı pencerelerde şampiyonunki (bilgi)
     wins = comparable = 0
+    fark_serisi: list[float] = []      # günlük Spearman farkı, kronolojik
+    chal_ic: list[float] = []
+    champ_ic: list[float] = []
 
     for k in range(n_win):
         progress.update(_ptok, stage=f"pencere {k + 1}/{n_win}: rakip eğitilip sınanıyor",
@@ -1666,53 +1937,72 @@ def _promote_if_better_inner(test_window_days: int = 45,
             windows.append({"window": f"{w_start.date()}→{w_end.date()}", "skipped": "rakip eğitilemedi"})
             continue
 
+        rg = _gunluk_siralama(challenger, test)[["date", "spearman"]]
+        if champion is not None:
+            j = rg.merge(_gunluk_siralama(champion, test)[["date", "spearman"]],
+                         on="date", suffixes=("_r", "_s")).dropna()
+        else:
+            j = rg.rename(columns={"spearman": "spearman_r"}).dropna()
+            j["spearman_s"] = np.nan
+        if j.empty:
+            windows.append({"window": f"{w_start.date()}→{w_end.date()}",
+                            "skipped": "sıralama ölçülemedi (≥20 hisseli test günü yok)"})
+            continue
+
+        fark = (j["spearman_r"] - j["spearman_s"]) if champion is not None else j["spearman_r"]
+        win = bool(champion is None or fark.mean() > 0)
+        comparable += 1
+        wins += 1 if win else 0
+        fark_serisi.extend(fark.tolist())
+        chal_ic.extend(j["spearman_r"].tolist())
+        champ_ic.extend(j["spearman_s"].dropna().tolist())
+
+        # Bilgi: AL isabeti (eski ölçüt) — karara girmez.
         chal_prec, chal_n = _al_precision_on(challenger, test)
         champ_prec, champ_n = (_al_precision_on(champion, test) if champion is not None else (None, 0))
-
-        win = (chal_prec is not None
-               and (champ_prec is None or (chal_prec - champ_prec) >= PROMOTE_MIN_EDGE))
         if chal_prec is not None:
-            comparable += 1
-            wins += 1 if win else 0
             chal_correct += int(round(chal_prec * chal_n))
             chal_total   += chal_n
-            if champ_prec is not None:
-                champ_correct += int(round(champ_prec * champ_n))
-                champ_total   += champ_n
+        if champ_prec is not None:
+            champ_correct += int(round(champ_prec * champ_n))
+            champ_total   += champ_n
         windows.append({
             "window": f"{w_start.date()}→{w_end.date()}",
+            "gun": int(len(j)),
+            "challenger_ic": round(float(j["spearman_r"].mean()), 4),
+            "champion_ic": (round(float(j["spearman_s"].mean()), 4)
+                            if champion is not None else None),
+            "ic_fark": round(float(fark.mean()), 4) if champion is not None else None,
             "challenger_precision": round(chal_prec, 4) if chal_prec is not None else None,
             "challenger_al_n": chal_n,
             "champion_precision": round(champ_prec, 4) if champ_prec is not None else None,
             "champion_al_n": champ_n,
-            "challenger_wins": bool(win),
+            "challenger_wins": win,
         })
 
     pooled_prec = (chal_correct / chal_total) if chal_total > 0 else None
     champ_pooled = (champ_correct / champ_total) if champ_total > 0 else None
+    fark_nw = nw(fark_serisi)
     result.update(
         windows=windows, n_windows=n_win, comparable_windows=comparable,
         challenger_wins=wins,
+        olcut="siralama",
+        test_gun=len(fark_serisi),
+        ic_fark=fark_nw, challenger_ic=nw(chal_ic), champion_ic=nw(champ_ic),
+        min_t=PROMOTE_MIN_T, min_gun=PROMOTE_MIN_GUN,
+        # Bilgi (eski ölçüt): AL isabeti — karara girmez.
         pooled_precision=round(pooled_prec, 4) if pooled_prec is not None else None,
         pooled_al_n=chal_total,
         champion_pooled_precision=round(champ_pooled, 4) if champ_pooled is not None else None,
-        breakeven_precision=round(_breakeven_precision(), 4),
-        edge_required=PROMOTE_MIN_EDGE, min_samples=PROMOTE_MIN_SAMPLES,
         test_window_days=test_window_days,
     )
-    if comparable < 2:
-        # Kural en az 2 pencere istiyor; 13.10'da 38 günlük taze veriyle yalnız
-        # 1 pencere kurulabildi — sonuç isabetten bağımsız olarak belliydi.
-        # Kayıt bunu açıkça söylesin.
-        result["reason"] = (f"karşılaştırılabilir pencere {comparable} (en az 2 gerekiyor; "
-                            f"pencere ≥ {PROMOTE_MIN_WINDOW_DAYS} gün, taze veri {fresh_days} gün)")
-
-    promote = (
-        comparable >= 2                                  # en az 2 karşılaştırılabilir pencere
-        and wins * 2 > comparable                        # çoğunlukta kazanmalı
-        and chal_total >= PROMOTE_MIN_SAMPLES
-        and pooled_prec is not None
-    )
+    promote, neden = terfi_karari(comparable, wins, fark_nw, len(fark_serisi),
+                                  sampiyon_var=champion is not None)
+    if not promote:
+        # 13.10'da 38 günlük taze veriyle yalnız 1 pencere kurulabildi — sonuç
+        # ölçümden bağımsız olarak belliydi. Kayıt bunu açıkça söylesin.
+        result["reason"] = neden + (f" · pencere ≥ {PROMOTE_MIN_WINDOW_DAYS} gün, "
+                                    f"taze veri {fresh_days} gün" if comparable < 2 else "")
 
     if promote:
         # Rakibi TÜM veriyle yeniden eğit → yeni champion.
@@ -1722,15 +2012,18 @@ def _promote_if_better_inner(test_window_days: int = 45,
             # canlıda kötü çıkarsa /admin/model-rollback ile geri dönülebilir.
             archived = registry.save_champion(new_champ, reason="terfi")
             _write_meta(new_champ, data, extra={"promoted_from_challenger": True,
-                                                "challenger_oos_precision": round(pooled_prec, 4),
+                                                "olcut": "siralama",
+                                                "ic_fark": fark_nw.get("ort"),
+                                                "ic_fark_t": fark_nw.get("t"),
                                                 "windows_won": f"{wins}/{comparable}"})
             result["decision"] = "promoted"
             if archived:
                 result["previous_version"] = archived["version_id"]
             send_syslog(
-                f"[ml v3] ✅ TERFİ (dürüst terazi): Rakip {wins}/{comparable} pencerede kazandı "
-                f"(şampiyonun görmediği {fresh_days} günlük veride), havuz precision "
-                f"{pooled_prec:.1%} (n={chal_total}) → yeni champion eğitildi."
+                f"[ml v3] ✅ TERFİ (dürüst terazi): Rakip {wins}/{comparable} pencerede "
+                f"hisseleri daha iyi sıraladı (şampiyonun görmediği {fresh_days} günlük veride, "
+                f"{len(fark_serisi)} test günü, fark {(fark_nw.get('ort') or 0):+.4f}, "
+                f"t {(fark_nw.get('t') or 0):+.2f}) → yeni champion eğitildi."
                 + (f" Eski şampiyon arşivlendi: {archived['version_id']}" if archived else ""),
                 "SUCCESS",
             )
@@ -1738,9 +2031,8 @@ def _promote_if_better_inner(test_window_days: int = 45,
             result.update(decision="kept", reason="yeni champion eğitilemedi")
     else:
         send_syslog(
-            f"[ml v3] Promosyon RET (dürüst terazi): rakip {wins}/{comparable} pencerede kazandı "
-            f"(havuz {('%.1f%%' % (pooled_prec*100)) if pooled_prec is not None else '—'}, n={chal_total}) "
-            f"— çoğunluk/eşik sağlanmadı → mevcut champion korunuyor.", "INFO",
+            f"[ml v3] Promosyon RET (dürüst terazi, sıralama ölçütü): {result['reason']} "
+            f"→ mevcut champion korunuyor.", "INFO",
         )
 
     _log_promotion(result)

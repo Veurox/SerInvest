@@ -97,6 +97,21 @@ export interface PredSummary {
 }
 
 // ── Admin & MLOps Sekmeleri ──────────────────────────────────────────────────
+/** Ortalama ve Newey-West t (gecikme 9); gün sayısı yetmezse ort/t null. */
+export interface NwOzet { n: number; ort: number | null; t: number | null }
+
+/** Günlük sıralama ölçütü: skor ↔ 10 günlük getiri Spearman'ı ve en iyi %10 fazlası. */
+export interface Siralama {
+  gun: number; spearman: NwOzet; en_iyi_10_fazla: NwOzet
+  ilk_gun?: string | null; son_gun?: string | null
+}
+
+/** Gerçekleşen kazanç/kayıp — başabaşın dayanağı. */
+export interface Odeme {
+  basabas: number | null; ort_kazanc: number | null; ort_kayip: number | null
+  n_up: number; n_down: number; maliyet: number
+}
+
 export interface TrainingInfo {
   walkforward?: {
     completed_at: string; n_symbols: number; n_steps: number
@@ -115,6 +130,13 @@ export interface TrainingInfo {
   live_accuracy?: {
     overall: number | null; total_evaluated: number; total_correct: number; last_eval: string
     base_rate?: number | null; lift?: number | null; breakeven?: number | null; al_signals?: number
+    // 15.11.2026 — başabaş gerçekleşenden, kârlılık net getiriden, asıl ölçüt sıralama
+    breakeven_ideal?: number | null; breakeven_kaynak?: string
+    odeme?: Odeme | null
+    al_net_getiri?: number | null; al_net_n?: number; profitable?: boolean | null
+    siralama?: Siralama | null
+    champion_since?: string | null
+    champion?: { al_net_getiri?: number | null; al_net_n?: number; siralama?: Siralama | null } | null
   }
   symbols?: { bist: string[]; commodity: string[]; forex: string[]; total: number }
   // Şampiyon model künyesi (champion_meta.json)

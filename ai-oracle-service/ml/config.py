@@ -66,6 +66,7 @@ STRONG_BUY_P  = 0.65       # bu üstü → GÜÇLÜ ALIM
 # ve HAM p'yi gerçek olasılığa çevirir. KARAR eşiği (BUY_THRESHOLD) HAM p üzerinde
 # kalır — champion'ın doğrulanmış davranışı değişmez; kalibre p yalnızca
 # EV filtresi + Kelly boyutlandırma + kullanıcıya gösterilen güven içindir.
+# 15.11.2026: Kelly varsayılan olarak kapalı (POZISYON_BOYUTU = "sabit").
 CALIBRATOR_FILE      = ML_DIR / "calibrator.joblib"
 CALIBRATOR_META_FILE = ML_DIR / "calibrator_meta.json"
 EV_FILTER       = True     # AL sinyali kalibre-EV ≤ 0 ise NÖTR'e indirgenir
@@ -209,11 +210,31 @@ WF_STEP_DAYS          = 30   # her adımda ilerleme
 WF_PURGE_DAYS         = HORIZON   # etiket sızıntısını önle (≥ ufuk = 10g)
 WF_EMBARGO_DAYS       = 5    # purge sonrası ek tampon
 
-# ── Şampiyon-Rakip Promosyon Kuralı ──────────────────────────────────────────
-# Rakip, bağımsız test penceresinde şampiyonu EN AZ bu kadar geçmeli (yön isabeti).
-PROMOTE_MIN_EDGE      = 0.02   # +%2 isabet üstünlüğü şart
-PROMOTE_MIN_SAMPLES   = 200    # test penceresinde en az bu kadar değerlendirilmiş tahmin
-# PROMOTE_MIN_PRECISION kaldırıldı (18.10.2026) — gerekçe: ml_live._promote_if_better_inner
+# ── Şampiyon-Rakip Promosyon Kuralı (15.11.2026: sıralama ölçütü) ────────────
+# Ölçüt artık AL isabeti değil, SIRALAMA: her test gününde modelin skoru ile
+# gerçekleşen 10 günlük getiri arasındaki Spearman korelasyonu. AL isabeti
+# piyasanın yönünü ölçüyordu (düşen piyasada iki model de %15'te) ve rejim
+# kapısı açıkken yalnız birkaç yüz satıra dayanıyordu; sıralama her gün bütün
+# hisseleri kullanır ve gölge sınavla (§4e) aynı dili konuşur.
+# Terfi: rakip pencerelerin çoğunda önde VE günlük fark serisinin Newey-West t'si
+# bu eşiğin üstünde. Gecikme 9: 10 günlük getiriler örtüşüyor.
+PROMOTE_MIN_T   = 2.0      # günlük sıralama farkı (rakip − şampiyon) için NW t
+PROMOTE_MIN_GUN = 20       # farkın ölçüldüğü en az test günü (≥20 hisseli gün)
+# PROMOTE_MIN_EDGE (+%2 isabet) ve PROMOTE_MIN_SAMPLES (200 AL) kaldırıldı
+# (15.11.2026); PROMOTE_MIN_PRECISION 18.10.2026'da kaldırılmıştı.
+
+# ── Pozisyon boyutu (15.11.2026) ─────────────────────────────────────────────
+# "sabit": her AL aynı oranla. "kelly": kalibre olasılıkla kesirli Kelly (eski).
+# Neden sabit: kalibratör ham p'nin 0,345–0,725 aralığında düz (0,5251) —
+# Kelly bu yüzden çoğu sinyale aynı boyutu veriyor, uçlarda ise ölçümün
+# yanlışladığı bir olasılıkla %10 tavana çıkıyordu (I12: kalibratör %52 derken
+# gerçekleşen %18). Değer, Kelly'nin o düz bölgedeki boyutu: 14.08.2026'dan
+# beri ana defterin medyan pozisyonu %5,3. Ana defterin kaldıracı böylece SABİT
+# kalır — 2027-02-12 risk filtresi ölçütü (Sharpe) sabit kaldıraca dayanıyor
+# (docs/PLAN_2026-08.md §A0). Oynaklığa göre boyut o karardan sonra düşünülür:
+# hisse ağırlıklarını değiştirdiği için karşılaştırmayı bozar.
+POZISYON_BOYUTU    = "sabit"
+SABIT_POZISYON_PCT = 0.052
 
 # ── İşlem Maliyeti (backtest gerçekçiliği) ───────────────────────────────────
 TRANSACTION_COST_PCT = 0.002   # %0.20 round-trip (komisyon + spread)

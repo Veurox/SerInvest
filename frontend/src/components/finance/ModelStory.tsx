@@ -41,6 +41,8 @@ interface Story {
   promotions: {
     checked_at: string; decision: string; reason?: string
     windows_won?: number | null; windows_total?: number | null; pooled_precision?: number | null
+    // 15.11.2026'dan beri karar ölçütü: günlük sıralama farkı (rakip − şampiyon)
+    olcut?: string; ic_fark?: number | null; ic_fark_t?: number | null; test_gun?: number | null
   }[]
   error?: string
 }
@@ -308,9 +310,11 @@ export function ModelStory() {
                   <span style={{ color: 'var(--text-muted)' }}>{trDate(p.checked_at)}</span>
                   <span style={{ marginLeft: 'auto', color: 'var(--text-secondary)', fontSize: 11.5 }}>
                     {p.windows_total != null
-                      ? <>Rakip {p.windows_won}/{p.windows_total} dönemde kazandı</>
+                      ? <>Rakip {p.windows_won}/{p.windows_total} dönemde {p.olcut === 'siralama' ? 'önde' : 'kazandı'}</>
                       : p.reason ?? ''}
-                    {p.pooled_precision != null && <> · isabet {oranYuzde(p.pooled_precision, 0)}</>}
+                    {p.olcut === 'siralama'
+                      ? p.ic_fark != null && <> · sıralama farkı {fmt(p.ic_fark, 3)} (t {fmt(p.ic_fark_t ?? null, 1)})</>
+                      : p.pooled_precision != null && <> · isabet {oranYuzde(p.pooled_precision, 0)}</>}
                   </span>
                 </div>
               )
@@ -318,8 +322,9 @@ export function ModelStory() {
           </div>
           <div style={{ marginTop: 8, fontSize: 10.5, color: 'var(--text-muted)', lineHeight: 1.5 }}>
             Model kendi kendine değişmez. Her {cfg.schedule.promote}'de bir <b>rakip</b> eğitilir; ancak
-            son {cfg.promotion.windows} bağımsız dönemin <b>çoğunda</b> şampiyonu geçerse yerine geçer.
-            Geçemezse mevcut model korunur.
+            şampiyonun görmediği günlerde hisseleri <b>anlamlı biçimde daha iyi sıralarsa</b> (son
+            {' '}{cfg.promotion.windows} dönemin çoğunda önde, t ≥ {fmt(cfg.promotion.min_t, 0)}) yerine geçer.
+            Geçemezse mevcut model korunur. 15.11.2026'dan önceki denemeler AL isabetiyle yargılanmıştı.
           </div>
         </div>
       )}
