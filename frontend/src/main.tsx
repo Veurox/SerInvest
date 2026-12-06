@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import './theme.css'      // Önce token'lar — sonraki tüm CSS bunları kullanır
 import './design/tokens.css'   // Yeni arayüz jetonları (.ui2 kapsamında)
+import './design/palette.css'  // TEK renk kaynağı — açık/koyu tema (06.12.2026)
 import './index.css'
 import './components/watchlist/watchlist.css'
 import './components/ui/datatable.css'

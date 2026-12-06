@@ -1,0 +1,188 @@
+/* =============================================================================
+   Aurion — TEK RENK KAYNAĞI (06.12.2026)
+
+   NEDEN
+   Renkler iki ayrı dosyadaydı: theme.css (üst bar, izleme listesi, durum
+   çubuğu) ve design/tokens.css (`.ui2` sayfaları). İkisi ayrı paletti; açık
+   temada izleme listesi soğuk beyaz, yanındaki sayfa sıcak bej çıkıyordu.
+   Artık bütün renkler BURADA. theme.css ve tokens.css renk TANIMLAMAZ;
+   eski adlar (--bg-app, --profit, --accent …) aşağıda yeni adlara bağlanır.
+
+   YAPI
+   • Her tema yalnız TABAN renkleri verir (zemin, metin, vurgu, kâr/zarar).
+   • Saydam türevler (çizgi, dolgu, çerçeve) color-mix ile tabandan üretilir —
+     palet değişince elle güncellenecek rgba kalmaz.
+   • İSTİSNA: grafik motoru (lightweight-charts) üç rengi JS ile okuyor
+     (PriceChart cssVar): --border-subtle, --profit-bg, --loss-bg. Motor
+     color-mix sözdizimini çözemiyor; bunlar düz rgba olarak yazıldı.
+
+   RENK DİSİPLİNİ (tokens.css'ten aynen)
+   • Vurgu TEK renk, yapısal: aktif sekme çizgisi, odak, birincil düğme.
+   • Kâr/zarar VERİ rengidir; düğmede, sekmede, kenarlıkta kullanılmaz.
+   • Parlak mavi vurgu kullanılmaz (17.08.2026 kullanıcı kararı).
+
+   PALET SEÇİMİ (06.12.2026, kullanıcı kararı): "Lacivert, açık". Adaylar
+   (lacivert/indigo/kum-turuncu, açık+koyu) gerçek ekran üzerinde
+   karşılaştırıldı; varsayılan tema açık kaldı.
+   ============================================================================= */
+
+/* ── AÇIK TEMA ─────────────────────────────────────────────────────────── */
+:root,
+:root[data-theme="light"] {
+  color-scheme: light;
+
+  --u-bg:          #f3f5f9;
+  --u-panel:       #ffffff;
+  --u-panel-2:     #edf0f5;
+  --u-panel-hi:    #e3e8f0;
+  --u-ink:         #0f1a2e;   /* çizgi ve tonların hammaddesi */
+
+  --u-text:        #0f1a2e;
+  --u-text-2:      #3b4659;
+  --u-text-3:      #5f6b7d;
+  --u-text-4:      #98a1b0;
+
+  --u-accent:      #2c4a9a;
+  --u-accent-soft: #1f3a80;
+
+  /* Beyaz üzerinde küçük puntoda AA kontrast (≥4.5:1). */
+  --u-up:          #12804a;
+  --u-down:        #c23434;
+  --u-warn:        #946200;
+  --u-flat:        #8790a0;
+
+  --viz-1: #3f7fb8;
+  --viz-2: #8f5aa8;
+  --viz-3: #2f8878;
+  --viz-4: #a8801f;
+  --viz-5: #5b60bb;
+  --viz-6: #ac5a72;
+
+  --u-shadow: 0 10px 28px rgba(16, 24, 40, 0.12);
+
+  /* Grafik motorunun okuduğu düz renkler (bkz. dosya başı) */
+  --border-subtle: rgba(15, 26, 46, 0.07);
+  --profit-bg:     rgba(18, 128, 74, 0.11);
+  --loss-bg:       rgba(194, 52, 52, 0.10);
+
+  --shadow-xs:  0 1px 1px rgba(16, 24, 40, 0.04);
+  --shadow-sm:  0 1px 3px rgba(16, 24, 40, 0.06);
+  --shadow-md:  0 3px 10px rgba(16, 24, 40, 0.09);
+  --shadow-lg:  0 8px 22px rgba(16, 24, 40, 0.12);
+  --shadow-xl:  0 14px 36px rgba(16, 24, 40, 0.15);
+  --bg-overlay: rgba(15, 23, 42, 0.45);
+}
+
+/* ── KOYU TEMA ─────────────────────────────────────────────────────────── */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --u-bg:          #0c111b;
+  --u-panel:       #131a26;
+  --u-panel-2:     #1a2231;
+  --u-panel-hi:    #222c3d;
+  --u-ink:         #ffffff;
+
+  --u-text:        #e7ecf4;
+  --u-text-2:      #b0bacb;
+  --u-text-3:      #8390a5;
+  --u-text-4:      #5c687c;
+
+  --u-accent:      #8aa6f5;
+  --u-accent-soft: #a9bef8;
+
+  --u-up:          #3ec486;
+  --u-down:        #f06d6d;
+  --u-warn:        #e3b04b;
+  --u-flat:        #7f8aa0;
+
+  --viz-1: #6aa9e0;
+  --viz-2: #c48ad4;
+  --viz-3: #5fbfae;
+  --viz-4: #d9a441;
+  --viz-5: #8d92e8;
+  --viz-6: #d98aa0;
+
+  --u-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+
+  --border-subtle: rgba(255, 255, 255, 0.07);
+  --profit-bg:     rgba(62, 196, 134, 0.13);
+  --loss-bg:       rgba(240, 109, 109, 0.13);
+
+  --shadow-xs:  0 1px 1px rgba(0, 0, 0, 0.25);
+  --shadow-sm:  0 1px 3px rgba(0, 0, 0, 0.35);
+  --shadow-md:  0 3px 10px rgba(0, 0, 0, 0.45);
+  --shadow-lg:  0 8px 24px rgba(0, 0, 0, 0.55);
+  --shadow-xl:  0 14px 40px rgba(0, 0, 0, 0.65);
+  --bg-overlay: rgba(0, 0, 0, 0.7);
+}
+
+/* ── TÜREVLER — tabandan üretilir, temaya göre kendiliğinden değişir ───── */
+:root {
+  --u-line:        color-mix(in srgb, var(--u-ink) 9%, transparent);
+  --u-line-strong: color-mix(in srgb, var(--u-ink) 17%, transparent);
+
+  --u-accent-bg:   color-mix(in srgb, var(--u-accent) 11%, transparent);
+  --u-accent-line: color-mix(in srgb, var(--u-accent) 40%, transparent);
+  --u-up-bg:       color-mix(in srgb, var(--u-up) 12%, transparent);
+  --u-down-bg:     color-mix(in srgb, var(--u-down) 12%, transparent);
+  --u-warn-bg:     color-mix(in srgb, var(--u-warn) 13%, transparent);
+
+  --viz-grid:  color-mix(in srgb, var(--u-ink) 8%, transparent);
+  --viz-axis:  color-mix(in srgb, var(--u-ink) 21%, transparent);
+  --viz-track: color-mix(in srgb, var(--u-ink) 9%, transparent);
+  --viz-ref:   color-mix(in srgb, var(--u-ink) 35%, transparent);
+
+  /* ── Eski adlar → yeni renkler. Eski bileşenler (üst bar, izleme listesi,
+        durum çubuğu, grafik motoru) bunları okuyor. ───────────────────── */
+  --bg-app:         var(--u-bg);
+  --bg-surface:     var(--u-panel);
+  --bg-surface-2:   var(--u-panel-2);
+  --bg-surface-3:   var(--u-panel-hi);
+  --bg-surface-hover: var(--u-panel-hi);
+  --bg-glass:       color-mix(in srgb, var(--u-ink) 4%, transparent);
+  --bg-glass-2:     color-mix(in srgb, var(--u-ink) 7%, transparent);
+  --bg-app-rgba-85: color-mix(in srgb, var(--u-bg) 88%, transparent);
+  --bg-image:       none;
+
+  --tint-1: color-mix(in srgb, var(--u-ink) 3%, transparent);
+  --tint-2: color-mix(in srgb, var(--u-ink) 5%, transparent);
+  --tint-3: color-mix(in srgb, var(--u-ink) 7%, transparent);
+  --tint-4: color-mix(in srgb, var(--u-ink) 9%, transparent);
+  --tint-5: color-mix(in srgb, var(--u-ink) 13%, transparent);
+
+  --border-default: var(--u-line);
+  --border-strong:  var(--u-line-strong);
+  --border-focus:   var(--u-accent);
+
+  --text-primary:   var(--u-text);
+  --text-secondary: var(--u-text-2);
+  --text-muted:     var(--u-text-3);
+  --text-disabled:  var(--u-text-4);
+
+  --profit:         var(--u-up);
+  --profit-soft:    var(--u-up);
+  --profit-border:  color-mix(in srgb, var(--u-up) 32%, transparent);
+  --loss:           var(--u-down);
+  --loss-soft:      var(--u-down);
+  --loss-border:    color-mix(in srgb, var(--u-down) 32%, transparent);
+  --warning:        var(--u-warn);
+  --warning-bg:     var(--u-warn-bg);
+  --warning-border: color-mix(in srgb, var(--u-warn) 32%, transparent);
+
+  --info:           var(--viz-1);
+  --info-bg:        color-mix(in srgb, var(--viz-1) 10%, transparent);
+  --info-border:    color-mix(in srgb, var(--viz-1) 28%, transparent);
+
+  --accent:         var(--u-accent);
+  --accent-soft:    var(--u-accent-soft);
+  --accent-bg:      var(--u-accent-bg);
+  --accent-border:  var(--u-accent-line);
+  --shadow-accent:  0 0 0 1px var(--u-accent-line);
+
+  --signal-strong-buy:  var(--u-up);
+  --signal-buy:         color-mix(in srgb, var(--u-up) 75%, var(--u-warn));
+  --signal-neutral:     var(--u-text-3);
+  --signal-sell:        color-mix(in srgb, var(--u-down) 70%, var(--u-warn));
+  --signal-strong-sell: var(--u-down);
+}

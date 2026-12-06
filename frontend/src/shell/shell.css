@@ -186,3 +186,31 @@
 @media (max-width: 900px) {
   .dock { display: none; }
 }
+
+/* ── Sade / Uzman anahtarı (06.12.2026) ──────────────────────────────────
+   İki düğmeli bölmeli seçim. Seçili olan dolgulu değil: vurgu yapısal
+   kullanılır (alt çizgi yerine ince çerçeve + vurgu rengi metin). */
+.gorunum-sec {
+  display: inline-flex;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  overflow: hidden;
+  height: 28px;
+}
+.gorunum-sec button {
+  border: none; background: none;
+  padding: 0 10px;
+  font-size: 12px; font-weight: 600;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: color .12s, background .12s;
+}
+.gorunum-sec button + button { border-left: 1px solid var(--border-strong); }
+.gorunum-sec button:hover { color: var(--text-secondary); }
+.gorunum-sec button[aria-pressed="true"] {
+  color: var(--accent);
+  background: var(--accent-bg);
+}
+
+/* Sade görünümde yalnız uzmana yönelik dipnot/istatistikler gizlenir. */
+.shell.sade .uzman-only { display: none !important; }

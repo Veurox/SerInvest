@@ -34,7 +34,7 @@ export function DotStrip({
 
   if (t === 0) {
     return (
-      <div style={{ width: genislik, height: yukseklik, borderRadius: 'var(--u-r-full)',
+      <div style={{ width: genislik, maxWidth: '100%', height: yukseklik, borderRadius: 'var(--u-r-full)',
                     background: 'var(--viz-track)' }}
            role="img" aria-label={etiket} />
     )
@@ -45,7 +45,7 @@ export function DotStrip({
   // Çok kalabalık: tek tek çizmek anlamsız, oran çubuğuna düş.
   if (adim < CIZIM_ESIGI) {
     return (
-      <div style={{ width: genislik, height: yukseklik, borderRadius: 'var(--u-r-full)',
+      <div style={{ width: genislik, maxWidth: '100%', height: yukseklik, borderRadius: 'var(--u-r-full)',
                     background: 'var(--u-down-bg)', overflow: 'hidden', display: 'flex' }}
            role="img" aria-label={etiket}>
         <div style={{ width: `${oran * 100}%`, background: 'var(--u-up)' }} />
@@ -59,7 +59,9 @@ export function DotStrip({
 
   return (
     <svg width={genislik} height={yukseklik} viewBox={`0 0 ${genislik} ${yukseklik}`}
-         role="img" aria-label={etiket} style={{ display: 'block' }}>
+         role="img" aria-label={etiket}
+         // Dar kartta taşmasın: yalnız yatayda sıkışır (çubuklar incelir).
+         preserveAspectRatio="none" style={{ display: 'block', maxWidth: '100%' }}>
       {Array.from({ length: t }, (_, i) => {
         const x = i * adim + adim / 2
         const iyi = i < a

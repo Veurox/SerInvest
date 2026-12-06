@@ -80,7 +80,11 @@ function Satir({ ad, oran, olcek, vurgu }: {
   )
 }
 
-export function AlKarsilastirma({ veri }: { veri: GetiriKarsilastirma | null }) {
+/** `sade`: yöntem dipnotu (gün sayısı, maliyet hariç, örtüşme) gizlenir —
+    Sade görünümde hüküm cümlesi yeter; dipnot Uzman görünümünde. */
+export function AlKarsilastirma({ veri, sade = false }: {
+  veri: GetiriKarsilastirma | null; sade?: boolean
+}) {
   const k = veri?.ayni_gun
   if (!k || !k.gun) {
     return <span className="u-sub">
@@ -109,11 +113,11 @@ export function AlKarsilastirma({ veri }: { veri: GetiriKarsilastirma | null }) 
       <Satir ad="AL dediği" oran={k.al_ort} olcek={olcek} vurgu />
       <Satir ad="Demediği" oran={k.diger_ort} olcek={olcek} vurgu={false} />
       <span className="u-sub" style={{ marginTop: 2 }}>{hukum}</span>
-      <span className="u-exact" style={{ fontSize: 'var(--u-t-micro)' }}>
+      {!sade && <span className="u-exact" style={{ fontSize: 'var(--u-t-micro)' }}>
         10 günlük ortalama getiri · yalnız iki grubun birlikte olduğu günler ·
         AL grubunun önde olduğu gün: {fmt(k.al_onde_gun, 0)} / {fmt(k.gun, 0)} ·
         maliyet hariç · gözlemler üst üste biniyor
-      </span>
+      </span>}
     </div>
   )
 }

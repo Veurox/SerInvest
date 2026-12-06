@@ -43,7 +43,7 @@ export const WORKSPACES: Workspace[] = [
     id: 'bugun', label: 'Bugün', icon: 'overview', home: '/bugun',
     soru: 'bugün alınacak bir şey var mı?',
     sections: [
-      { to: '/bugun', label: 'Bugün' },
+      { to: '/bugun', label: 'Özet' },
       // 14.09: yeni dile taşındı. Bugün'ün İÇİNE alınmadı — 200 haberlik
       // bir akış tek bir banda sığmıyor, Bugün'ü kendi sorusundan
       // ("bugün alınacak bir şey var mı") uzaklaştırırdı. Bugün özeti
@@ -55,7 +55,7 @@ export const WORKSPACES: Workspace[] = [
     id: 'sembol', label: 'Sembol', icon: 'trending-up', home: '/sembol',
     soru: 'bu sembolde ne oluyor?',
     sections: [
-      { to: '/sembol', label: 'Sembol' },
+      { to: '/sembol', label: 'Grafik' },
       // 14.09: yeni dile taşındı (kendi yoğun ızgara görünümünü koruyarak —
       // karşılaştırmada yoğunluk işin kendisi). Sembol'ün bir "modu" haline
       // getirilmedi: Sembol tek karara odaklı, bu ekran 8 sembole aynı anda
@@ -69,7 +69,7 @@ export const WORKSPACES: Workspace[] = [
     id: 'tarama', label: 'Tarama', icon: 'target', home: '/tarayici',
     soru: 'hangisini alayım?',
     sections: [
-      { to: '/tarayici',         label: 'AI Tavsiye', badgeKey: 'oracle' },
+      { to: '/tarayici',         label: 'Model önerileri', badgeKey: 'oracle' },
       { to: '/tarayici?g=dip',   label: 'Dip Fırsatı' },
       { to: '/tarayici?g=temel', label: 'Temel Analiz', badgeKey: 'fundamentals' },
       { to: '/tarayici?g=fon',   label: 'Fonlar' },
@@ -89,7 +89,7 @@ export const WORKSPACES: Workspace[] = [
     id: 'model', label: 'Model', icon: 'mlops', home: '/model',
     soru: 'buna güvenebilir miyim?',
     sections: [
-      { to: '/model',   label: 'Durum & Kanıt' },
+      { to: '/model',   label: 'Durum' },
       { to: '/history', label: 'Tahmin Geçmişi' },
     ],
   },

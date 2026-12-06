@@ -10,6 +10,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { ReliabilityCurve } from '../components/viz'
 import { ADMIN, API, adminFetch } from '../lib/api'
 import { useConfig } from '../lib/useConfig'
+import { useUzman } from '../lib/gorunum'
 import { PageHeader } from '../components/ui'
 import { useSearchParams } from 'react-router-dom'
 import { ModelStory, JobStatus, SelfTestPanel, ModelVersions, ModelEvidence, GolgeSinav,
@@ -121,6 +122,9 @@ export default function ModelPage() {
   const [logs, setLogs]   = useState<SysLog[]>([])
   const [feats, setFeats] = useState<{ features: { name: string; pct: number }[]; groups: Record<string, number> } | null>(null)
   const [busy, setBusy]   = useState(false)
+  const [uzman] = useUzman()
+  /** Sade görünümde bakım düğmeleri katlı gelir (06.12.2026). */
+  const [bakimAcik, setBakimAcik] = useState(false)
   const [allLogs, setAllLogs] = useState(false)
   const [prog, setProg]   = useState<JobProgress | null>(null)
 
@@ -242,8 +246,64 @@ export default function ModelPage() {
       </div>
 
       {tab === 'durum' && <>
+      {/* ── 0. KISACA — sade görünüm (06.12.2026) ──────────────────────────
+          Aşağıdaki durum kartı doğru ama t-değeri, korelasyon, terfi kuralıyla
+          dolu. Sade görünümde aynı bilginin düz cümlesi; ayrıntı Uzman'da. */}
+      {!uzman && (() => {
+        const kal = drift?.calibration
+        const kalSapmis = kal?.status === 'MISCALIBRATED'
+        const iyimser = kal?.day_level ? kal.day_level.predicted_cal_p > kal.day_level.observed_up : null
+        const kayma = drift?.drift?.status === 'DRIFT'
+        return (
+          <div className="card" style={{ padding: '14px 16px', marginBottom: 'var(--space-3)' }}>
+            <div className="u-label" style={{ marginBottom: 9 }}>Kısaca</div>
+            <ul style={{ margin: 0, paddingLeft: 18, fontSize: 14, lineHeight: 1.8,
+                         color: 'var(--text-secondary)' }}>
+              <li>
+                Model{ageDays != null && <> <b style={{ color: 'var(--text-primary)' }}>{ageDays} gün</b> önce</>} eğitildi.
+                Her hafta yeni bir adayla yarıştırılır; aday açıkça daha iyi değilse model değişmez.
+              </li>
+              <li>
+                {!sira || sira.spearman.t == null
+                  ? 'Hisse seçme başarısını ölçmek için henüz yeterli sonuç yok.'
+                  : sira.spearman.t >= 2
+                    ? <><b style={{ color: 'var(--profit)' }}>İyi hisseyi kötüden ayırabiliyor</b> — ölçümle doğrulandı.</>
+                    : sira.spearman.t <= -2
+                      ? <><b style={{ color: 'var(--loss)' }}>Hisseleri ters sıralıyor</b> — önerilerine şu an güvenme.</>
+                      : <>Modelin “daha iyi” dediği hisseler ötekilerden belirgin şekilde iyi gitmedi:
+                          {' '}<b style={{ color: 'var(--warning)' }}>hisse seçme gücü henüz kanıtlanmadı</b>.</>}
+              </li>
+              {netGetiri != null && (
+                <li>
+                  AL dediği hisseler masraflar düşüldükten sonra ortalama{' '}
+                  <b style={{ color: netGetiri > 0 ? 'var(--profit)' : 'var(--loss)' }}>
+                    {oranYuzde(netGetiri, 2, true)}</b> getirdi
+                  {live?.al_net_n != null && <> ({live.al_net_n} sinyal)</>}.
+                </li>
+              )}
+              {cal && (
+                <li>
+                  Şimdiye kadar <b style={{ color: 'var(--text-primary)' }}>{cal.evaluated}</b> tahmin
+                  puanlandı; <b>{cal.ripening}</b> tanesinin sonucu bekleniyor
+                  {cal.next_verdict && <> (sıradaki: <b>{trDate(cal.next_verdict)}</b>)</>}.
+                </li>
+              )}
+              {(kalSapmis || kayma) && (
+                <li>
+                  {kalSapmis && <>Güven yüzdeleri şu an gerçekleşenden{' '}
+                    <b style={{ color: 'var(--warning)' }}>{iyimser === false ? 'düşük' : 'yüksek'}</b> çıkıyor
+                    {iyimser !== false && ' — yüzdeleri iyimser oku'}. </>}
+                  {kayma && <>Piyasa verisi modelin eğitildiği dönemden uzaklaşıyor (veri kayması). </>}
+                  Ayrıntı Uzman görünümünde.
+                </li>
+              )}
+            </ul>
+          </div>
+        )
+      })()}
+
       {/* ── 1. DURUM KARTI — sayılar değil, cümleler ────────────────────── */}
-      <div className="card" style={{ padding: '14px 16px', marginBottom: 'var(--space-3)' }}>
+      <div className="card uzman-only" style={{ padding: '14px 16px', marginBottom: 'var(--space-3)' }}>
         <div className="u-label" style={{ marginBottom: 9 }}>
           Şu an ne durumda?
         </div>
@@ -333,9 +393,23 @@ export default function ModelPage() {
 
       {/* ── 2. EYLEMLER ─────────────────────────────────────────────────── */}
       <div className="card" style={{ padding: '13px 16px', marginBottom: 'var(--space-3)' }}>
-        <div className="u-label" style={{ marginBottom: 10 }}>
-          Ne yapabilirim?
+        <div className="u-label" style={{ marginBottom: 10, display: 'flex',
+                                          justifyContent: 'space-between', alignItems: 'baseline' }}>
+          {uzman ? 'Ne yapabilirim?' : 'Bakım işlemleri'}
+          {!uzman && !prog?.running && (
+            <button onClick={() => setBakimAcik(a => !a)}
+                    style={{ border: 'none', background: 'none', cursor: 'pointer',
+                             color: 'var(--accent)', fontSize: 12, fontWeight: 600 }}>
+              {bakimAcik ? 'gizle' : 'göster'}
+            </button>
+          )}
         </div>
+        {!uzman && !bakimAcik && !prog?.running && (
+          <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
+            Model kendi kendine çalışır; bu düğmeler yalnız bir şey ters gittiğinde gerekir.
+          </div>
+        )}
+        {(uzman || bakimAcik || prog?.running) && (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))', gap: 8 }}>
           {[
             // Seans içinde bar kapısı tahmini reddeder (yarım bar) — açıklama
@@ -372,6 +446,7 @@ export default function ModelPage() {
             )
           })}
         </div>
+        )}
 
         {/* Canlı ilerleme — done/total GERÇEK iş birimi (sembol/adım/pencere).
             total yoksa yüzde uydurulmaz: aşama metni + kayan şerit gösterilir. */}

@@ -419,3 +419,44 @@ analizden ESKİ mi? Öyleyse ekran geçmişi gösteriyordur.
 
 Her iki durumda **fiyatın kendisi soluklaşıyor**. Uyarıyı sayfanın altına
 yazmak, gözün zaten okuduğu sayıyı düzeltmiyor.
+
+---
+
+## 06.12.2026 — Sade dil, tek palet, Bugün yeniden kurgu
+
+**Kullanıcının tespiti:** *"kullanıcı programı açtığında rahat etmeli ve her
+şeyi rahatlıkla ve hızlıca anlayıp kullanmaya başlayabilmeli."* Sayfa haritası
+(§1) tuttu; sorun sayfaların **içindeki dil ve yoğunluktu**: ekranlar modelin
+iç muhasebesini (kalibrasyon, t-değeri, rejim kapısı, veri kayması) anlatıyor,
+"bugün ne yapmalıyım" sorusunun cevabı aralarında kayboluyordu.
+
+### Kararlar
+
+1. **Sade / Uzman anahtarı** (`lib/gorunum.ts`, üst barda). Varsayılan SADE.
+   Sade görünümde istatistik ve bakım bilgisi gizlenir; hiçbiri silinmedi.
+   Tek kural: kabuğa `sade` sınıfı, `.uzman-only` işaretli öğe gizli. Koşul
+   gerektiren yerlerde `useUzman()`.
+2. **Bugün sayfası:** en üstte tek büyük cevap cümlesi + gerekçe + eylem
+   düğmeleri; altında dört kart (piyasa yönü · haberlerin tonu · modelin
+   deneme portföyü · portföyüm); öneri listesi yalnız AL varsa; güven bölümü
+   sade cümleyle. İlk açılışta bir kez "Aurion nasıl çalışır?" tanıtımı.
+   Kalkanlar: tek renkli "Tut · 50 · %100" halkası, "1575/150" kesri (hata
+   sanılıyordu), "İyimser" kadranının fiyat yönüyle karışması (etiket artık
+   "Haberlerin tonu — fiyatın yönünü göstermez").
+3. **Boş durumlar konuşuyor.** Tarama → Model önerileri boşken sebebini
+   (rejim) ve alternatifleri söylüyor; Portföy boşken altı "0,00 ₺" kartı yok.
+4. **Sembol:** arka ucun teknik gerekçesi ("TP'ye SL'den önce değme… →
+   NÖTR") sade görünümde düz cümleye çevriliyor ("Model bu hisseyi aslında
+   beğeniyor, ama piyasa düşüş trendinde olduğu için şimdilik AL demiyor");
+   teknik metin açılır kutuda.
+5. **Model:** sade görünümde en üstte "Kısaca" kartı; bakım düğmeleri katlı;
+   öz denetimde yalnız uyarı veren satırlar.
+6. **Tek renk kaynağı** (`design/palette.css`). Üst bar/izleme listesi
+   theme.css'ten, sayfalar tokens.css'ten ayrı paletle boyanıyordu (beyaz
+   panelin yanında bej sayfa). Artık iki dosya da renk tanımlamıyor; eski adlar
+   köke bağlandı. **Palet: "Lacivert, açık"** — kullanıcı dört adayı
+   (lacivert/kum-turuncu × açık/koyu) gerçek ekranda görüp seçti.
+7. Gezinme: ilk alt sekmeler ana sekmenin adını tekrar etmiyor ("Bugün |
+   Bugün" → "Bugün | Özet"); "Model önerileri" rozeti analiz sayısı (50)
+   değil öneri sayısı; üst bardaki kopya izleme listesi / komut paleti
+   düğmeleri kaldırıldı (gezinme çubuğunda aynıları var).

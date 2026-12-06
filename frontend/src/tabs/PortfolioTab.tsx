@@ -86,13 +86,20 @@ export function PortfolioTab() {
   const fmtTL = (n: number) => n.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' ₺'
   const fmtPct = (n: number) => oranYuzde(n, 2, true)
 
+  /** Hiç işlem yoksa özet kartları gösterilmez: altı tane "0,00 ₺" kartı
+      ve boş halka, tek bir "ilk hisseni ekle" çağrısından daha az şey
+      söylüyordu (06.12.2026). Aşağıdaki tablonun boş durumu o çağrıyı yapıyor. */
+  const bos = !!summary && summary.openPositionCount === 0
+    && summary.closedPositionCount === 0 && summary.totalDividends === 0
+
   return (
     <div className="ui2" style={{ minHeight: '100%', padding: 'var(--u-s4) var(--u-s5) var(--u-s5)' }}>
       {/* Sayfanın başlığı bir SORU (docs/PLAN_ARAYUZ.md §1). Portföy = PARA;
           modelin doğruluğu Model sayfasında. */}
       <PageHeader
         title="Param ne yaptı?"
-        subtitle={`${positions.length} açık pozisyon · gerçek portföy takibi`}
+        subtitle={bos ? 'Elindeki hisseleri ekle; kâr/zararını ve modelin onlar hakkındaki görüşünü burada takip et'
+                      : `${positions.length} açık pozisyon · gerçek portföy takibi`}
         right={
           <>
             {positions.length > 0 && (
@@ -124,7 +131,7 @@ export function PortfolioTab() {
       )}
 
       {/* ── HERO KART: Tüm Zamanlar K/Z ── */}
-      {summary && (
+      {summary && !bos && (
         <div style={{
           marginBottom: 'var(--space-5)',
           background: summary.allTimePnl >= 0
@@ -175,7 +182,7 @@ export function PortfolioTab() {
       )}
 
       {/* ── Özet Kartlar + Pie Chart (2 kolonlu) ── */}
-      {summary && (
+      {summary && !bos && (
         <div className="portfolio-top-grid" style={{
           display: 'grid',
           gridTemplateColumns: 'minmax(0, 2fr) minmax(320px, 1fr)',

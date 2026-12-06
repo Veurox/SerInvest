@@ -26,52 +26,8 @@
    ============================================================================= */
 
 .ui2 {
-  color-scheme: dark;
-
-  /* ── Zemin: sıcak koyu. Katman farkı TONLA anlatılır, gölgeyle değil. ── */
-  --u-bg:          #141319;   /* sayfa */
-  --u-panel:       #1c1b23;   /* karo, kart */
-  --u-panel-2:     #23222c;   /* karo içinde ikinci katman */
-  --u-panel-hi:    #2b2a35;   /* üzerine gelme */
-
-  --u-line:        rgba(255, 255, 255, 0.08);   /* ayırıcı */
-  --u-line-strong: rgba(255, 255, 255, 0.16);   /* kenarlık */
-
-  /* ── Metin: dört kademe yeter. Beşincisi hep "biraz daha soluk" olur. ── */
-  --u-text:        #eceaf4;
-  --u-text-2:      #b4b1c4;
-  --u-text-3:      #8b8898;
-  --u-text-4:      #66636f;   /* boş hücre, devre dışı */
-
-  /* ── Vurgu: mercan. Tek renk, yapısal kullanım. ── */
-  --u-accent:      #e2724a;
-  --u-accent-soft: #f0906c;
-  --u-accent-bg:   rgba(226, 114, 74, 0.13);
-  --u-accent-line: rgba(226, 114, 74, 0.42);
-
-  /* ── Veri renkleri: kâr / zarar / uyarı / nötr ── */
-  --u-up:          #4fb98a;
-  --u-up-bg:       rgba(79, 185, 138, 0.13);
-  --u-down:        #e06c6c;
-  --u-down-bg:     rgba(224, 108, 108, 0.13);
-  --u-warn:        #d9a441;
-  --u-warn-bg:     rgba(217, 164, 65, 0.14);
-  --u-flat:        #7c7a90;
-
-  /* ── Grafik serileri ──────────────────────────────────────────────────
-     Kategorik palet: sırayla kullanılır. Arayüz vurgusundan (mercan) ve
-     kâr/zarar renklerinden AYRI tutuldu — bir seri yanlışlıkla "kâr" gibi
-     okunmasın. Aynı açıklık ve doygunlukta, yalnız ton değişiyor. */
-  --viz-1: #6aa9e0;
-  --viz-2: #c48ad4;
-  --viz-3: #5fbfae;
-  --viz-4: #d9a441;
-  --viz-5: #8d92e8;
-  --viz-6: #d98aa0;
-  --viz-grid:  rgba(255, 255, 255, 0.07);   /* ızgara çizgisi */
-  --viz-axis:  rgba(255, 255, 255, 0.20);   /* eksen */
-  --viz-track: rgba(255, 255, 255, 0.08);   /* çubuk/şerit boş kısmı */
-  --viz-ref:   rgba(255, 255, 255, 0.34);   /* referans/eşik çizgisi */
+  /* Renkler design/palette.css'te (06.12.2026) — burada tanımlanırsa
+     kökteki temayı ezer ve üst bar ile sayfa yine ayrışır. */
 
   /* ── Tipografi ───────────────────────────────────────────────────────
      Space Grotesk: karakterli ama okunur; büyük sayıyı iyi taşıyor.
@@ -114,9 +70,6 @@
 
   --u-focus: 0 0 0 2px var(--u-accent-line);
 
-  /* Gölge YALNIZ gerçekten üstte duran katman için (açılır menü, ipucu).
-     Karo gölge kullanmaz — katman farkı --u-panel tonuyla anlatılır. */
-  --u-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
 
   --u-fast: 120ms ease-out;
   --u-base: 180ms ease-out;
@@ -126,54 +79,6 @@
   font-family: var(--u-sans);
   font-size: var(--u-t-body);
   line-height: var(--u-lh-snug);
-}
-
-/* ── Açık tema ───────────────────────────────────────────────────────────
-   Koyu ikizi değil, kendi kararları olan bir eş. Açık zeminde saf beyaz
-   yorucu; sıcak kâğıt kullanılıyor. Kâr/zarar renkleri koyulaştırıldı:
-   beyaz üzerinde #4fb98a ve #e06c6c küçük punto rakamda AA sınırında kalıyor
-   (bu dersi mevcut theme.css'te almıştık, aynen taşındı). */
-:root[data-theme="light"] .ui2 {
-  color-scheme: light;
-
-  --u-bg:          #f7f5f1;
-  --u-panel:       #fffefb;
-  --u-panel-2:     #f2efe8;
-  --u-panel-hi:    #eae6dd;
-
-  --u-line:        rgba(28, 26, 23, 0.09);
-  --u-line-strong: rgba(28, 26, 23, 0.18);
-
-  --u-text:        #1c1a17;
-  --u-text-2:      #4a453d;
-  --u-text-3:      #6f6759;
-  --u-text-4:      #9a9285;
-
-  --u-accent:      #b4522a;
-  --u-accent-soft: #8f3e1e;
-  --u-accent-bg:   rgba(180, 82, 42, 0.10);
-  --u-accent-line: rgba(180, 82, 42, 0.36);
-
-  --u-up:          #2f7a5a;
-  --u-up-bg:       rgba(47, 122, 90, 0.11);
-  --u-down:        #a8443c;
-  --u-down-bg:     rgba(168, 68, 60, 0.10);
-  --u-warn:        #8a6d1f;
-  --u-warn-bg:     rgba(138, 109, 31, 0.12);
-  --u-flat:        #8a8378;
-
-  --viz-1: #3f7fb8;
-  --viz-2: #8f5aa8;
-  --viz-3: #2f8878;
-  --viz-4: #a8801f;
-  --viz-5: #5b60bb;
-  --viz-6: #ac5a72;
-  --viz-grid:  rgba(28, 26, 23, 0.08);
-  --viz-axis:  rgba(28, 26, 23, 0.22);
-  --viz-track: rgba(28, 26, 23, 0.09);
-  --viz-ref:   rgba(28, 26, 23, 0.36);
-
-  --u-shadow: 0 10px 28px rgba(28, 26, 23, 0.13);
 }
 
 /* ── Temel davranışlar ─────────────────────────────────────────────────── */
@@ -382,57 +287,15 @@
 }
 
 /* ── Eski jeton adlarının köprüsü ────────────────────────────────────────
-   Taşıma sürerken eski bileşenler yeni sayfaların içinde kullanılıyor
-   (grafik motoru, terim ipucu). Onlar eski adları okuyor; burada o adlar
-   yeni değerlere bağlanıyor, böylece aynı ekranda iki farklı yeşil olmuyor.
-
-   Bu blok GEÇİCİDİR: son sayfa da taşındığında `.ui2` kalkacak ve bu
-   köprüye gerek kalmayacak.
-
-   UYARI: terim ipucunun balonu <body> altına portal ile basılıyor, yani
-   `.ui2` kapsamının DIŞINDA kalıyor ve eski paletle çiziliyor. Sayfalar
-   taşındıkça kendiliğinden düzelecek; şimdilik bilinçli bir kusur. */
+   Renk köprüsü 06.12.2026'da design/palette.css'e, KÖKE taşındı: eski adlar
+   artık her yerde yeni renklere bağlı (üst bar ve izleme listesi dahil).
+   Burada yalnız yazı tipi ve hareket kaldı — onlar hâlâ `.ui2` kapsamında. */
 .ui2 {
-  --text-primary:   var(--u-text);
-  --text-secondary: var(--u-text-2);
-  --text-muted:     var(--u-text-3);
-  --text-disabled:  var(--u-text-4);
-
-  --bg-app:         var(--u-bg);
-  --bg-surface:     var(--u-panel);
-  --bg-surface-2:   var(--u-panel-2);
-  --bg-surface-3:   var(--u-panel-hi);
-
-  --border-subtle:  var(--u-line);
-  --border-default: var(--u-line);
-  --border-strong:  var(--u-line-strong);
-
-  --profit:         var(--u-up);
-  --profit-bg:      var(--u-up-bg);
-  --loss:           var(--u-down);
-  --loss-bg:        var(--u-down-bg);
-  --warning:        var(--u-warn);
-  --accent:         var(--u-accent);
-  --info:           var(--viz-1);
-
-  --t-mono:         var(--u-mono);
-  --t-sans:         var(--u-sans);
-
-  /* Çoklu Grafik panosunun kullandığı adlar. Pano 423 satırlık kendi
-     CSS'iyle geliyor ve zaten JETON ADLARI kullanıyordu — yeniden yazmak
-     yerine köprü genişletildi. Yoğun "terminal" görünümü kasıtlı ve
-     korunuyor: karşılaştırma ızgarasında yoğunluk işin kendisi. */
-  --accent-bg:      var(--u-accent-bg);
-  --accent-border:  var(--u-accent-line);
-  --bg-surface-hover: var(--u-panel-hi);
-  --profit-border:  color-mix(in srgb, var(--u-up) 35%, transparent);
-  --loss-border:    color-mix(in srgb, var(--u-down) 35%, transparent);
-  --warning-bg:     var(--u-warn-bg);
-  --warning-border: color-mix(in srgb, var(--u-warn) 35%, transparent);
-  --shadow-md:      var(--u-shadow);
-  --shadow-lg:      var(--u-shadow);
+  --t-mono:          var(--u-mono);
+  --t-sans:          var(--u-sans);
+  --shadow-md:       var(--u-shadow);
+  --shadow-lg:       var(--u-shadow);
   --transition-fast: var(--u-fast);
-  --border-focus:   var(--u-accent);
 }
 
 /* Küçük seçim düğmesi (zaman dilimi, mum/çizgi). Seçili olan DOLGULU değil
@@ -660,4 +523,151 @@
 .ui2 .terim:focus-visible {
   color: var(--u-accent);
   border-bottom-color: var(--u-accent-line);
+}
+
+/* =============================================================================
+   Bugün sayfası (06.12.2026) — cevap · kartlar · güven
+   ============================================================================= */
+.ui2.bugun {
+  min-height: 100%;
+  padding: var(--u-s5) var(--u-s5) var(--u-s6);
+  display: flex;
+  flex-direction: column;
+  gap: var(--u-s5);
+  max-width: 1280px;
+}
+
+/* İlk açılış tanıtımı */
+.ui2 .b-tanitim {
+  background: var(--u-accent-bg);
+  border: 1px solid var(--u-accent-line);
+  border-radius: var(--u-r-lg);
+  padding: var(--u-s4) var(--u-s5);
+  display: flex; flex-direction: column; gap: var(--u-s2);
+}
+.ui2 .b-tanitim__bas {
+  display: flex; justify-content: space-between; align-items: center;
+  font-size: var(--u-t-lead);
+}
+.ui2 .b-tanitim__adim {
+  margin: 0; padding-left: 20px;
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--u-s5);
+  color: var(--u-text-2); line-height: var(--u-lh-base);
+}
+.ui2 .b-tanitim__adim b { color: var(--u-text); font-weight: 600; }
+@media (max-width: 980px) { .ui2 .b-tanitim__adim { grid-template-columns: minmax(0, 1fr); gap: var(--u-s2); } }
+
+/* Sayfanın cevabı — sol kenardaki renkli çizgi cevabın tonunu taşır */
+.ui2 .b-cevap {
+  background: var(--u-panel);
+  border-radius: var(--u-r-lg);
+  border-left: 4px solid var(--u-flat);
+  padding: var(--u-s5) var(--u-s6);
+  display: flex; flex-direction: column; gap: var(--u-s3);
+}
+.ui2 .b-cevap--up   { border-left-color: var(--u-up); }
+.ui2 .b-cevap--down { border-left-color: var(--u-down); }
+.ui2 .b-cevap--warn { border-left-color: var(--u-warn); }
+.ui2 .b-cevap__baslik {
+  margin: 0;
+  font-size: 28px; line-height: var(--u-lh-tight);
+  font-weight: var(--u-w-black); letter-spacing: -0.01em;
+  color: var(--u-text);
+}
+.ui2 .b-cevap__aciklama {
+  margin: 0; max-width: 820px;
+  font-size: var(--u-t-lead); line-height: var(--u-lh-base);
+  color: var(--u-text-2);
+}
+.ui2 .b-cevap__aciklama b { color: var(--u-text); }
+.ui2 .b-cevap__eylem {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--u-s2);
+  margin-top: var(--u-s1);
+}
+
+/* Düğmeler: ana = dolgulu vurgu (sayfada en çok bir tane), diğerleri çerçeveli */
+.ui2 .b-btn {
+  display: inline-flex; align-items: center; gap: 6px;
+  height: 34px; padding: 0 14px;
+  border-radius: var(--u-r-md);
+  border: 1px solid var(--u-line-strong);
+  background: var(--u-panel);
+  color: var(--u-text);
+  font: inherit; font-size: var(--u-t-body); font-weight: var(--u-w-med);
+  cursor: pointer;
+  transition: background var(--u-fast), border-color var(--u-fast);
+}
+.ui2 .b-btn:hover { background: var(--u-panel-2); border-color: var(--u-accent-line); }
+.ui2 .b-btn--ana { background: var(--u-accent); border-color: var(--u-accent); color: #fff; }
+.ui2 .b-btn--ana:hover { background: var(--u-accent-soft); border-color: var(--u-accent-soft); }
+.ui2 .b-link {
+  border: none; background: none; padding: 0 var(--u-s1);
+  color: var(--u-accent); font: inherit; font-size: var(--u-t-small); font-weight: var(--u-w-med);
+  cursor: pointer;
+}
+.ui2 .b-link:hover { color: var(--u-accent-soft); text-decoration: underline; }
+
+/* Dört kart */
+.ui2 .b-kartlar {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--u-s4);
+}
+@media (max-width: 1180px) { .ui2 .b-kartlar { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 640px)  { .ui2 .b-kartlar { grid-template-columns: minmax(0, 1fr); } }
+.ui2 .b-kart {
+  background: var(--u-panel);
+  border: 1px solid var(--u-line);
+  border-radius: var(--u-r-lg);
+  padding: var(--u-s4) var(--u-s5);
+  display: flex; flex-direction: column; gap: var(--u-s2);
+  min-width: 0;
+  text-align: left; font: inherit; color: inherit;
+}
+.ui2 .b-kart--tik { cursor: pointer; transition: border-color var(--u-fast), background var(--u-fast); }
+.ui2 .b-kart--tik:hover { border-color: var(--u-accent-line); }
+.ui2 .b-kart__etiket {
+  font-size: var(--u-t-small); font-weight: var(--u-w-bold);
+  color: var(--u-text-3);
+}
+.ui2 .b-kart__deger {
+  font-size: 24px; font-weight: var(--u-w-black); line-height: var(--u-lh-tight);
+  color: var(--u-text);
+}
+.ui2 .b-kart .u-sub { line-height: var(--u-lh-snug); }
+.ui2 .b-kart__git {
+  margin-top: auto; padding-top: var(--u-s1);
+  font-size: var(--u-t-small); font-weight: var(--u-w-med);
+  color: var(--u-accent);
+}
+
+/* Güven bandı: sade görünümde iki geniş hücre, uzmanda beş */
+.ui2 .b-guven {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: var(--u-s5);
+}
+.ui2.bugun .u-band { border-bottom: none; padding: 0; }
+
+/* Tarama — "Model önerileri" boşken açıklayıcı boş durum (06.12.2026) */
+.ui2 .tarama-bos {
+  display: flex; flex-direction: column; gap: var(--u-s2);
+  padding: var(--u-s5) var(--u-s3);
+  font-size: var(--u-t-body); line-height: var(--u-lh-base);
+  color: var(--u-text-2); white-space: normal; text-align: left;
+}
+.ui2 .tarama-bos b { color: var(--u-text); font-size: var(--u-t-lead); }
+.ui2 .tarama-bos__eylem {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--u-s2);
+  margin-top: var(--u-s2); color: var(--u-text-3);
+}
+
+/* Sembol — modelin teknik gerekçesi (sade görünümde kapalı gelir) */
+.ui2 .teknik-gerekce summary {
+  cursor: pointer; font-size: var(--u-t-small); color: var(--u-accent);
+  list-style-position: inside;
+}
+.ui2 .teknik-gerekce p {
+  margin: var(--u-s2) 0 0; font-size: var(--u-t-small);
+  color: var(--u-text-3); line-height: var(--u-lh-base);
 }

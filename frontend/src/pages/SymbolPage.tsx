@@ -21,6 +21,7 @@ import { useOutletContext, useSearchParams } from 'react-router-dom'
 import type { SharedData } from '../App'
 import { API, ADMIN, adminFetch } from '../lib/api'
 import { useConfig } from '../lib/useConfig'
+import { useUzman } from '../lib/gorunum'
 import { fmt, yuzde, oranYuzde } from '../lib/format'
 import { ruhHaliHesapla, type AggRow } from '../lib/sentiment'
 import { suruculeriTopla, listeCoz } from '../lib/drivers'
@@ -56,6 +57,7 @@ export default function SymbolPage() {
   const cfg = useConfig()
   const [sp, setSp] = useSearchParams()
 
+  const [uzman] = useUzman()
   const [agg, setAgg] = useState<AggRow[] | null>(null)
   /** Bu hissenin tahmin günlüğü — modelin buradaki sicili. */
   // Sicil sonucu hangi sembole ait olduğunu taşır: sembol değişince eski
@@ -243,6 +245,34 @@ export default function SymbolPage() {
 
   const ondalik = varlik?.assetType === 'FOREX' ? 4 : 2
 
+  /**
+   * Kararın SADE özeti (06.12.2026). Arka ucun gerekçesi doğru ama teknik:
+   * "TP'ye SL'den önce değme olasılığı %67 → NÖTR, kalibre %52, +0,48R…".
+   * Yüksek görünen bir olasılığın neden NÖTR çıktığını okuyan anlamıyordu.
+   * Kapı sırası arka uçla aynı: rejim → risk filtresi → beklenen değer.
+   * Metin arka ucun kalıbından okunuyor (ml_live.py "Model sinyali ALIM'dı;").
+   */
+  const sadeOzet = (() => {
+    if (!analiz) return null
+    const g = analiz.reasoning ?? ''
+    if (alim) return <>Model bu hissede önümüzdeki 10 işlem gününde fiyatın önce
+      hedefe (<b className="u-num">{sayi(analiz.shortTermTarget, ondalik)}</b>) ulaşma
+      ihtimalini yeterince yüksek görüyor. Hedefe gitmezse zarar-kes seviyesi{' '}
+      <b className="u-num">{sayi(analiz.shortTermStop, ondalik)}</b>.</>
+    if (analiz.recommendation.includes('SAT'))
+      return <>Model bu hissede düşüş riskini yükseliş ihtimalinden fazla görüyor.</>
+    if (g.includes('rejim kapısı'))
+      return <>Model bu hisseyi aslında beğeniyor, ama <b>piyasa düşüş trendinde</b> olduğu
+        için şimdilik AL demiyor. Endeks toparlanınca yeniden değerlendirir.</>
+    if (g.includes('risk filtresi'))
+      return <>Model bu hisseyi beğeniyor, ama hisse şu an <b>fazla oynak ya da zirvesinden
+        uzak</b>; güvenlik kuralı gereği AL demiyor.</>
+    if (g.includes('EV kapısı'))
+      return <>Model yükseliş ihtimali görüyor, ama <b>işlem maliyetleri düşülünce beklenen
+        kazanç kalmıyor</b>; bu yüzden AL demiyor.</>
+    return <>Model bu hissede belirgin bir fırsat görmüyor — şimdilik beklemeyi öneriyor.</>
+  })()
+
   return (
     <div className="ui2" style={{ minHeight: '100%', display: 'grid',
                                   gridTemplateColumns: '186px minmax(0, 1fr)',
@@ -345,12 +375,14 @@ export default function SymbolPage() {
             <span className="u-sub">
               <TerimTip ad="Hedef">Hedef</TerimTip>{' '}
               <b className="u-num u-up">{sayi(analiz?.shortTermTarget, ondalik)}</b>
-              {' · '}<TerimTip ad="Stop">Stop</TerimTip>{' '}
+              {' · '}<TerimTip ad="Stop">Zarar-kes</TerimTip>{' '}
               <b className="u-num u-down">{sayi(analiz?.shortTermStop, ondalik)}</b>
-              {' · '}<TerimTip ad="R:R">R:R</TerimTip>{' '}
-              <b className="u-num">{fmt(analiz?.riskRewardRatio ?? null)}</b>
-              {' · '}Boyut{' '}
-              <b className="u-num">{oranYuzde(analiz?.positionSizePct, 1)}</b>
+              {uzman && <>
+                {' · '}<TerimTip ad="R:R">R:R</TerimTip>{' '}
+                <b className="u-num">{fmt(analiz?.riskRewardRatio ?? null)}</b>
+                {' · '}Boyut{' '}
+                <b className="u-num">{oranYuzde(analiz?.positionSizePct, 1)}</b>
+              </>}
             </span>
           )}
         </div>
@@ -402,22 +434,36 @@ export default function SymbolPage() {
                 yoktu. Harici LLM YOK: bu metin deterministik şablon sentezi
                 (commentary.py'nin ilk satırındaki proje ilkesi). Şablon
                 uyduramaz; bir dil modeli olmayan bir seviye icat edebilirdi. */}
-            {analiz?.reasoning && (
+            {/* Sade: düz cümle; teknik gerekçe açılır kutuda. Uzman: eskisi gibi. */}
+            {!uzman && sadeOzet && (
+              <p style={{ margin: 0, fontSize: 'var(--u-t-lead)',
+                          color: 'var(--u-text)', lineHeight: 'var(--u-lh-base)' }}>
+                {sadeOzet}
+              </p>
+            )}
+            {analiz?.reasoning && (uzman ? (
               <p style={{ margin: 0, fontSize: 'var(--u-t-body)',
                           color: 'var(--u-text-2)', lineHeight: 'var(--u-lh-base)' }}>
                 {analiz.reasoning}
               </p>
-            )}
+            ) : (
+              <details className="teknik-gerekce">
+                <summary>Modelin teknik gerekçesi</summary>
+                <p>{analiz.reasoning}</p>
+              </details>
+            ))}
 
             <ContribBars ogeler={surucular.map(x => ({
               ad: x.ad, deger: x.etki, baslik: x.metin,
             }))} />
-            <span className="u-sub" style={{ color: 'var(--u-text-4)' }}>
+            <span className="u-sub uzman-only" style={{ color: 'var(--u-text-4)' }}>
               Çubuk uzunluğu etkenler ARASINDAKİ göreli ağırlık. Sayısı
               çıkarılamayan etken çubuksuz kalır.
             </span>
 
-            {izlenecekler.length > 0 && (
+            {/* Arka ucun risk satırları teknik (triple-barrier, R:R, eşik) —
+                sade görünümde yukarıdaki özet cümle aynı şeyi söylüyor. */}
+            {uzman && izlenecekler.length > 0 && (
               <>
                 <div style={{ height: 1, background: 'var(--u-line)' }} />
                 <span className="u-label">Neye dikkat</span>
@@ -617,7 +663,7 @@ export default function SymbolPage() {
                                  alt={sicilNot.alt * 100} ust={sicilNot.ust * 100}
                                  referans={genelIsabet}
                                  referansEtiket="modelin bütün hisselerdeki isabeti" />
-                    <span className="u-exact" style={{ fontSize: 'var(--u-t-micro)' }}>
+                    <span className="u-exact uzman-only" style={{ fontSize: 'var(--u-t-micro)' }}>
                       Bant: %95 güven aralığı ({oranYuzde(sicilNot.alt, 0)}–{oranYuzde(sicilNot.ust, 0)})
                       {genelIsabet != null && ' · kesik çizgi: modelin genel isabeti'}
                     </span>
@@ -641,7 +687,7 @@ export default function SymbolPage() {
                 gösteriyordu — bkz. components/finance/AlKarsilastirma. */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
               <span className="u-label">AL çağrısına uymak işe yaradı mı?</span>
-              <AlKarsilastirma veri={getiri} />
+              <AlKarsilastirma veri={getiri} sade={!uzman} />
             </div>
 
             {analiz && (
@@ -671,7 +717,7 @@ export default function SymbolPage() {
             <div style={{ height: 1, background: 'var(--u-line)' }} />
             <span className="u-label">Skorlar</span>
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+            <div className="uzman-only" style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between',
                             alignItems: 'baseline' }}>
                 <span className="u-sub">Teknik skor</span>
@@ -698,7 +744,7 @@ export default function SymbolPage() {
               </div>
             )}
 
-            <span className="u-sub" style={{ color: 'var(--u-text-4)' }}>
+            <span className="u-sub uzman-only" style={{ color: 'var(--u-text-4)' }}>
               Modelin haber ve makro skorları ÖLÇÜLMÜYOR (saf teknik model),
               o yüzden burada yok. Haber tarafı aşağıdaki duyarlılık satırından.
             </span>
@@ -769,7 +815,7 @@ export default function SymbolPage() {
             )}
 
             <div style={{ height: 1, background: 'var(--u-line)' }} />
-            <span className="u-sub" style={{ color: 'var(--u-text-4)' }}>
+            <span className="u-sub uzman-only" style={{ color: 'var(--u-text-4)' }}>
               Modelin bakım göstergeleri (yaş, veri sapması, örneklem) burada
               değil Model sayfasında — alım kararı verirken bakılmaz.
             </span>

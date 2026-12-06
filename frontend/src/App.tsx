@@ -22,6 +22,7 @@ import { RightDock, DockWidget } from './shell/RightDock'
 import { StatusBar } from './shell/StatusBar'
 import { Logo } from './components/common/Logo'
 import { usePiyasa } from './lib/piyasa'
+import { useUzman } from './lib/gorunum'
 
 // ── Outlet Context — sayfalar bu ortak veriyi useOutletContext ile alır ──────
 export interface SharedData {
@@ -54,6 +55,7 @@ export default function App() {
   const [shortcutsOpen, setShortcutsOpen] = useState(false)   // Faz H1 — "?" listesi
   // Piyasa durumu arka uç takviminden (tatil + arife) — bkz. lib/piyasa.ts
   const piyasa = usePiyasa()
+  const [uzman, setUzman] = useUzman()
   const marketOpen = piyasa.islem
   const marketOpenRef = useRef(marketOpen)
   useEffect(() => { marketOpenRef.current = marketOpen }, [marketOpen])
@@ -277,10 +279,21 @@ export default function App() {
   // Bildirim — oracle listesi değişince kontrol et
   useEffect(() => { if (oracle.length > 0) notifyOracle(oracle) }, [oracle, notifyOracle])
 
+  const alSayisi = (() => {
+    const son = new Map<string, OracleAnalysis>()
+    for (const o of oracle) {
+      const v = son.get(o.symbol)
+      if (!v || (o.analyzedAt ?? '') > (v.analyzedAt ?? '')) son.set(o.symbol, o)
+    }
+    return [...son.values()].filter(o => o.recommendation.includes('ALIM')).length
+  })()
+
   const shared: SharedData = { assets, oracle, news, fundamentals, sysStatus, openChart: setChartSymbol }
 
   return (
-    <div className="shell">
+    // `sade` sınıfı: `.uzman-only` işaretli dipnot ve istatistikler gizlenir
+    // (bkz. lib/gorunum.ts). Sayfa sayfa koşul yazmak yerine tek kural.
+    <div className={`shell${uzman ? '' : ' sade'}`}>
       <header className="app-header shell__top">
         <Logo />
 
@@ -337,35 +350,19 @@ export default function App() {
               Bildirim Aç
             </button>
           )}
-          <DriftBadge apiBase={API} adminFetch={adminFetch} compact />
+          {/* Model bakım rozeti yalnız Uzman görünümünde: sade görünümde
+              "⚠ —" ne olduğu anlaşılmayan bir alarm gibi duruyordu. */}
+          {uzman && <DriftBadge apiBase={API} adminFetch={adminFetch} compact />}
 
-          <button
-            onClick={() => setSidebarOpen(o => !o)}
-            title={sidebarOpen ? 'İzleme listesini gizle' : 'İzleme listesini göster'}
-            aria-label="İzleme listesi"
-            style={{
-              background: sidebarOpen ? 'var(--accent-bg)' : 'var(--bg-surface-2)',
-              border: `1px solid ${sidebarOpen ? 'var(--accent-border)' : 'var(--border-strong)'}`,
-              color: sidebarOpen ? 'var(--accent)' : 'var(--text-secondary)',
-              width: '32px', height: '28px', borderRadius: 'var(--radius-sm)', cursor: 'pointer',
-              display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '14px',
-              lineHeight: 1, padding: 0,
-            }}
-          >
-            <Icon name="list" size={15} />
-          </button>
-          <button
-            onClick={() => setPaletteOpen(true)}
-            title="Komut paleti (Ctrl+P)"
-            style={{
-              background: 'var(--bg-surface-2)', border: '1px solid var(--border-strong)',
-              color: 'var(--text-muted)', padding: '4px 10px', borderRadius: 'var(--radius-sm)',
-              cursor: 'pointer', fontSize: 'var(--text-xs)', fontWeight: 'var(--fw-bold)',
-              display: 'flex', alignItems: 'center', gap: '4px',
-            }}
-          >
-            <span style={{ fontSize: '12px' }}>⌘</span> Ctrl+P
-          </button>
+          {/* Sade / Uzman (06.12.2026). İzleme listesi ve komut paleti
+              düğmeleri buradan kalktı: gezinme çubuğunun sağında aynıları
+              zaten var, iki kopya kalabalıktan başka bir şey değildi. */}
+          <div className="gorunum-sec" role="group" aria-label="Görünüm düzeyi">
+            <button aria-pressed={!uzman} onClick={() => setUzman(false)}
+                    title="Sade: her bölüm tek cümleyle cevap verir">Sade</button>
+            <button aria-pressed={uzman} onClick={() => setUzman(true)}
+                    title="Uzman: modelin ölçüleri, istatistikler ve bakım bilgisi de görünür">Uzman</button>
+          </div>
           <button
             onClick={toggleTheme}
             title={theme === 'light' ? 'Karanlık temaya geç' : 'Aydınlık temaya geç'}
@@ -438,7 +435,9 @@ export default function App() {
         <div className="shell__center">
           <WorkspaceTabs
             badges={{
-              oracle: oracle.length, news: news.length, fundamentals: fundamentals.length,
+              // "Model önerileri" rozeti ÖNERİ sayısıdır (son analizi AL olan
+              // sembol), analiz sayısı değil — 0 öneri varken "50" yazıyordu.
+              oracle: alSayisi, news: news.length, fundamentals: fundamentals.length,
             }}
             dockOpen={sidebarOpen}
             onToggleDock={() => setSidebarOpen(o => !o)}

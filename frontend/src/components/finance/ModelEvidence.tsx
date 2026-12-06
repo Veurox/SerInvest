@@ -12,10 +12,12 @@
 import { useState } from 'react'
 import { useEvidence } from './useEvidence'
 import { fmt } from '../../lib/format'
+import { useUzman } from '../../lib/gorunum'
 
 /** Sinyal listelerinin üstünde duran kısa uyarı. Kanıt varsa görünmez. */
 export function EvidenceBanner() {
   const e = useEvidence()
+  const [uzman] = useUzman()
   if (!e?.measured || e.ranking?.proven) return null
 
   return (
@@ -25,6 +27,14 @@ export function EvidenceBanner() {
       border: '1px solid var(--warning-border)', background: 'var(--warning-bg)',
     }}>
       <span style={{ color: 'var(--warning)', fontWeight: 800, fontSize: 14, lineHeight: 1.3 }}>!</span>
+      {/* Sade görünüm: aynı uyarı, istatistiksiz (06.12.2026). */}
+      {!uzman ? (
+      <div style={{ fontSize: 12.5, lineHeight: 1.6, color: 'var(--text-secondary)' }}>
+        <b style={{ color: 'var(--warning)' }}>Dikkat:</b> modelin “daha iyi” dediği hisseler
+        geçmişte ötekilerden belirgin şekilde iyi gitmedi. Güven yüzdesini kesin bir
+        olasılık gibi okuma; tek başına alım sebebi sayma.
+      </div>
+      ) : (
       <div style={{ fontSize: 12, lineHeight: 1.6, color: 'var(--text-secondary)' }}>
         <b style={{ color: 'var(--warning)' }}>Bu sıralamanın ölçülmüş bir gücü yok.</b>{' '}
         Modelin aynı gün içinde iyi hisseyi kötüden ayırma yeteneği
@@ -34,6 +44,7 @@ export function EvidenceBanner() {
         Güven yüzdeleri modelin çıktısıdır, <b>doğrulanmış bir olasılık değildir</b> —
         yatırım kararına dayanak alınmamalıdır. Ayrıntı: Model sayfası → Kanıt.
       </div>
+      )}
     </div>
   )
 }

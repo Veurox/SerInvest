@@ -43,6 +43,7 @@ export function WorkspaceTabs({ badges, dockOpen, onToggleDock, onOpenPalette }:
         <button key={w.id}
           className={`ws-tab${w.id === active.id ? ' is-active' : ''}`}
           onClick={() => navigate(w.home)}
+          title={`${w.label} — ${w.soru}`}
           aria-current={w.id === active.id ? 'page' : undefined}>
           <Icon name={w.icon} size={14} />
           {w.label}

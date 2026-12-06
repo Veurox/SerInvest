@@ -15,7 +15,8 @@ import { useOutletContext, useSearchParams } from 'react-router-dom'
 import type { SharedData } from '../App'
 import { DataTable, type Column } from '../components/ui'
 import { EvidenceBanner, FundScreener } from '../components/finance'
-import { API } from '../lib/api'
+import { API, ADMIN, adminFetch } from '../lib/api'
+import { useUzman } from '../lib/gorunum'
 import { downloadCsv, fmt, yuzde, oranYuzde } from '../lib/format'
 import { COMPANY_NAMES } from '../lib/companies'
 import { scoreDip, isDipCandidate, type ChartPoint, type DipScore } from '../lib/dipDetector'
@@ -24,7 +25,7 @@ import type { PriceData, OracleAnalysis, FundamentalData } from '../lib/types'
 type ViewId = 'ai' | 'dip' | 'temel' | 'fon' | 'tum'
 
 const VIEWS: { id: ViewId; label: string; hint: string }[] = [
-  { id: 'ai',    label: 'AI Tavsiye',   hint: 'Modelin ALIM dediği hisseler' },
+  { id: 'ai',    label: 'Model önerileri', hint: 'Modelin AL dediği hisseler' },
   { id: 'dip',   label: 'Dip Fırsatı',  hint: 'Trend sağlam, geri çekilmiş' },
   { id: 'temel', label: 'Temel Analiz', hint: 'Temel skor, F/K, PD/DD, ROE' },
   // Fonlar AYRI SAYFA değil burada bir görünüm: Faz F'de üç tarama sayfasını
@@ -94,6 +95,15 @@ export default function ScreenerPage() {
   const [hidden, setHidden] = useState<Set<string>>(new Set())
   const [picker, setPicker] = useState(false)
   const [saved, setSaved] = useState<SavedView[]>(() => readSaved())
+  const [uzman] = useUzman()
+
+  /** Rejim kapısı — "Model önerileri" boşken SEBEBİNİ söylemek için.
+      Boş tablo tek başına "bozuk mu?" diye okunuyordu (06.12.2026). */
+  const [dususte, setDususte] = useState(false)
+  useEffect(() => {
+    adminFetch(`${ADMIN}/status`).then(r => r.ok ? r.json() : null)
+      .then(d => setDususte(d?.regime?.regime === 'RISK_OFF')).catch(() => {})
+  }, [])
 
   // Sembol → en son analiz / temel veri
   const oracleBy = useMemo(() => {
@@ -371,6 +381,7 @@ export default function ScreenerPage() {
         {/* Güven eşiği — modelin ham çıktısı üzerinde. 18.10.2026: Faz 3'te yüksek
             güvenli hisseler düşük güvenlilerden iyi gitmedi; filtre bunu söylemeli,
             yoksa "daha seçici liste = daha iyi liste" izlenimi verir. */}
+        {uzman && <>
         <span className="mc-bar__label"
               title="Modelin güven skoru. Geçmiş sınavda yüksek güvenli hisseler düşük güvenlilerden iyi gitmedi — bu filtre listeyi kısaltır, iyileştirmez.">
           Min güven
@@ -382,6 +393,7 @@ export default function ScreenerPage() {
             </button>
           ))}
         </span>
+        </>}
 
         {/* Kolon seçici */}
         <span style={{ position: 'relative' }}>
@@ -411,10 +423,12 @@ export default function ScreenerPage() {
           )}
         </span>
 
+        {uzman && <>
         <button onClick={exportCsv} className="scr-btn" title={`${rows.length} satır, ${columns.length} kolon`}>
           CSV
         </button>
         <button onClick={saveView} className="scr-btn">Görünümü kaydet</button>
+        </>}
 
         {saved.length > 0 && (
           <span style={{ display: 'inline-flex', gap: 4, alignItems: 'center', flexWrap: 'wrap' }}>
@@ -434,7 +448,7 @@ export default function ScreenerPage() {
       {view === 'fon' ? <FundScreener q={q} /> : <>
 
       {/* Model sıralamasının kanıt durumu — AI kolonları görünürken uyarı şart */}
-      {(view === 'ai' || view === 'tum') && <EvidenceBanner />}
+      {((view === 'ai' && rows.length > 0) || view === 'tum') && <EvidenceBanner />}
 
       <DataTable
         rows={rows}
@@ -448,7 +462,24 @@ export default function ScreenerPage() {
         maxHeight="calc(100vh - 320px)"
         empty={view === 'dip' && dips.size === 0
           ? 'Henüz tarama yapılmadı — yukarıdaki düğmeye bas.'
-          : 'Bu görünümde eşleşen hisse yok.'}
+          : view === 'ai' && !q && minConf === 0
+            ? (
+              <div className="tarama-bos">
+                <b>Bugün model hiçbir hisse için AL demiyor.</b>
+                <span>
+                  {dususte
+                    ? 'Piyasa düşüş trendinde (BIST-100 uzun vadeli ortalamasının altında); model bu dönemde yeni alım önermiyor. Endeks toparlanınca öneriler burada görünür.'
+                    : 'Hiçbir hisse modelin eşiklerini geçmedi. Bu bir arıza değil — model bugün beklemeyi öneriyor.'}
+                </span>
+                <span className="tarama-bos__eylem">
+                  Bunun yerine:
+                  <button className="scr-btn" onClick={() => setView('temel')}>Temel analize göre sırala</button>
+                  <button className="scr-btn" onClick={() => setView('dip')}>Dip fırsatlarını tara</button>
+                  <button className="scr-btn" onClick={() => setView('tum')}>Bütün hisseler</button>
+                </span>
+              </div>
+            )
+            : 'Bu görünümde eşleşen hisse yok.'}
       />
       </>}
     </div>

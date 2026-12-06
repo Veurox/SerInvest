@@ -7,6 +7,7 @@
 // bozuk olduğu için model bir ay donuk kaldı ve hiçbir uyarı çıkmadı.
 // =============================================================================
 import { useCallback, useEffect, useState } from 'react'
+import { useUzman } from '../../lib/gorunum'
 import { ADMIN, adminFetch } from '../../lib/api'
 
 export interface Check {
@@ -34,6 +35,7 @@ const S: Record<Check['status'], { icon: string; fg: string; bg: string; bd: str
 }
 
 export function SelfTestPanel() {
+  const [uzman] = useUzman()
   const [d, setD]     = useState<SelfTest | null>(null)
   const [err, setErr] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -99,7 +101,15 @@ export function SelfTestPanel() {
       </div>
 
       <div>
-        {d.checks.map(c => {
+        {/* Sade görünüm: yalnız dikkat isteyen satırlar (06.12.2026). Geçen
+            kontrollerin I1…I15 listesi Uzman görünümünde. */}
+        {!uzman && (d.counts.PASS ?? 0) > 0 && (
+          <div style={{ padding: '7px 14px', fontSize: 11.5, color: 'var(--text-muted)',
+                        borderBottom: '1px solid var(--border-subtle)' }}>
+            ✓ {d.counts.PASS} kontrol sorunsuz geçti — liste Uzman görünümünde.
+          </div>
+        )}
+        {d.checks.filter(c => uzman || c.status === 'FAIL' || c.status === 'WARN').map(c => {
           const s = S[c.status]
           const loud = c.status === 'FAIL' || c.status === 'WARN'
           return (
