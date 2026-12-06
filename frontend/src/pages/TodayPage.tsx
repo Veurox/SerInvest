@@ -260,7 +260,7 @@ export default function TodayPage() {
           {genislik.toplam > 0 && (
             <>
               <DotStrip artida={genislik.artida} toplam={genislik.toplam}
-                        genislik={240} yukseklik={22} />
+                        genislik={400} yukseklik={22} />
               <span className="u-sub">
                 Son seansta <b className="u-num">{genislik.toplam}</b> hisseden{' '}
                 <b className="u-num">{genislik.artida}</b> tanesi yükseldi.
