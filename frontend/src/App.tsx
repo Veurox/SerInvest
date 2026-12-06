@@ -34,6 +34,9 @@ export interface SharedData {
   openChart: (symbol: string) => void   // sembolün grafik drawer'ını açar
 }
 
+/** Bir troy ons = 31,1035 gram (gram altın hesabı için). */
+const ONS_GRAM = 31.1035
+
 // Route sırası — klavye kısayolları (1-8) bu sırayı kullanır.
 // Klavye kısayolları (1-8) bu sırayı kullanır — nav sırasıyla hizalı kalmalı.
 // Faz F: /oracle, /fundamental, /dip-radar birleşip /tarayici oldu.
@@ -311,11 +314,21 @@ export default function App() {
                 close: assets.find(a => a.symbol === 'EURTRY')?.close ?? null,
                 open:  assets.find(a => a.symbol === 'EURTRY')?.open  ?? null,
               },
-              {
-                symbol: 'XAUUSD', label: 'Altın', decimals: 2, unit: '$',
-                close: assets.find(a => a.symbol === 'XAUUSD')?.close ?? null,
-                open:  assets.find(a => a.symbol === 'XAUUSD')?.open  ?? null,
-              },
+              // Gram altın, TL (06.12.2026 kullanıcı isteği): ons ($) × USD/TRY
+              // ÷ 31,1035 g. Açılış da aynı formülle — günlük değişim hem
+              // ons fiyatının hem kurun hareketini içerir, TL yatırımcının
+              // gördüğü gibi. İkisinden biri yoksa kalem hiç gösterilmez.
+              (() => {
+                const x = assets.find(a => a.symbol === 'XAUUSD')
+                const u = assets.find(a => a.symbol === 'USDTRY')
+                const gram = (o?: number | null, k?: number | null) =>
+                  o != null && k != null ? (o * k) / ONS_GRAM : null
+                return {
+                  symbol: 'GRAMALTIN', label: 'Gram Altın', decimals: 2, unit: '₺',
+                  close: gram(x?.close, u?.close),
+                  open:  gram(x?.open,  u?.open),
+                }
+              })(),
               {
                 symbol: 'BRENTOIL', label: 'Brent', decimals: 2, unit: '$',
                 close: assets.find(a => a.symbol === 'BRENTOIL')?.close ?? null,
