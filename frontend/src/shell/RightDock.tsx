@@ -8,6 +8,7 @@
 // =============================================================================
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
+import { olcekNe } from '../lib/olcek'
 
 const W_KEY = 'si_dock_w'
 const MIN_W = 240
@@ -60,8 +61,10 @@ export function RightDock({ children }: { children: ReactNode }) {
   }
 
   const onMove = useCallback((e: MouseEvent) => {
-    // Panel SAĞDA: imleç sola giderse panel genişler → delta ters
-    const next = Math.min(MAX_W, Math.max(MIN_W, startW.current + (startX.current - e.clientX)))
+    // Panel SAĞDA: imleç sola giderse panel genişler → delta ters.
+    // Fare farkı görsel piksel; genişlik sayfa pikseli → ölçeğe böl (lib/olcek.ts).
+    const next = Math.min(MAX_W, Math.max(MIN_W,
+      startW.current + (startX.current - e.clientX) / olcekNe()))
     setW(next)
   }, [])
 

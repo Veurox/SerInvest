@@ -460,3 +460,22 @@ iç muhasebesini (kalibrasyon, t-değeri, rejim kapısı, veri kayması) anlatı
    Bugün" → "Bugün | Özet"); "Model önerileri" rozeti analiz sayısı (50)
    değil öneri sayısı; üst bardaki kopya izleme listesi / komut paleti
    düğmeleri kaldırıldı (gezinme çubuğunda aynıları var).
+
+## 07.12.2026 — Monitöre göre otomatik ölçek
+
+Şikâyet: 24" Full HD ekranda iyi, 27" 2K ekranda küçük. Aynı piksel 2K'da
+fiziksel olarak ~%16 küçük (92 → 109 PPI). Arayüz piksel cinsinden yazıldığı
+için (satır içi stiller dahil) rem'e geçmek yerine kökte CSS `zoom`
+(`lib/olcek.ts`).
+
+- **Otomatik:** ekranın kısa kenarından — 1080 → %100, 1440 → %120
+  (27" 2K ve 34" geniş), 2160 → %150. Windows ölçeklemesi screen.*'i zaten
+  küçülttüğü için çift büyütme yok. Pencere darsa büyütme yapılmaz (zoom
+  sonrası en az 1280 piksel kalır). Pencere başka monitöre taşınınca yeniden
+  hesaplanır.
+- **Elle:** başlıktaki "Aa" seçici — %90 … %150; seçim tarayıcıda saklanır.
+- **Zoom'un yan etkileri ve çareleri** (hepsi ölçüldü):
+  vh birimleri de büyüyor → `calc(100vh / var(--olcek))` / `vh()`;
+  lightweight-charts artı imleci fareden kayıyordu → grafik kutusu zoom'dan
+  muaf, yazısı ölçekle büyütülüyor; terim balonu ve yan panel sürüklemesi
+  görsel pikseli ölçeğe bölüyor.

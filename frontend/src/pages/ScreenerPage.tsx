@@ -21,6 +21,7 @@ import { downloadCsv, fmt, yuzde, oranYuzde } from '../lib/format'
 import { COMPANY_NAMES } from '../lib/companies'
 import { scoreDip, isDipCandidate, type ChartPoint, type DipScore } from '../lib/dipDetector'
 import type { PriceData, OracleAnalysis, FundamentalData } from '../lib/types'
+import { vh } from '../lib/olcek'
 
 type ViewId = 'ai' | 'dip' | 'temel' | 'fon' | 'tum'
 
@@ -459,7 +460,7 @@ export default function ScreenerPage() {
                    : view === 'ai'    ? { key: 'conf', dir: 'desc' }
                    : view === 'temel' ? { key: 'fundScore', dir: 'desc' }
                    : { key: 'sym', dir: 'asc' }}
-        maxHeight="calc(100vh - 320px)"
+        maxHeight={vh(100, 320)}
         empty={view === 'dip' && dips.size === 0
           ? 'Henüz tarama yapılmadı — yukarıdaki düğmeye bas.'
           : view === 'ai' && !q && minConf === 0

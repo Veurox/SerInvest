@@ -3,6 +3,7 @@
 // Modal kabuk, Field etiketi, ortak input/buton stilleri.
 // =============================================================================
 import React from 'react'
+import { vh } from '../../lib/olcek'
 
 export function Modal({ children, onClose, title }: {
   children: React.ReactNode; onClose: () => void; title: string
@@ -15,7 +16,7 @@ export function Modal({ children, onClose, title }: {
         background: 'var(--bg-surface)',
         border: '1px solid var(--border-strong)',
         borderRadius: 'var(--radius-lg)', padding: 'var(--space-5)',
-        maxWidth: '520px', width: '100%', maxHeight: '90vh', overflowY: 'auto',
+        maxWidth: '520px', width: '100%', maxHeight: vh(90), overflowY: 'auto',
         boxShadow: 'var(--shadow-xl), var(--shadow-accent)',
       }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center',

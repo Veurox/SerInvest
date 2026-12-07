@@ -17,6 +17,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { DataTable, type Column, EmptyState, Icon } from '../ui'
 import { FonDetay } from './FonDetay'
 import { API } from '../../lib/api'
+import { vh } from '../../lib/olcek'
 import { downloadCsv, fmt, yuzde, oranYuzde } from '../../lib/format'
 
 type Donem = '1a' | '3a' | '1y'
@@ -315,7 +316,7 @@ export function FundScreener({ q }: { q: string }) {
         columns={columns}
         rowKey={f => f.kod}
         defaultSort={{ key: 'getiri', dir: 'desc' }}
-        maxHeight={secili ? 'calc(100vh - 720px)' : 'calc(100vh - 400px)'}
+        maxHeight={secili ? vh(100, 720) : vh(100, 400)}
         empty="Bu süzgeçte fon yok."
         onRowClick={f => setSecili(k => (k === f.kod ? null : f.kod))}
         activeKey={secili}

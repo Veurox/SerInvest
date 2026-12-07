@@ -10,7 +10,7 @@
 .wl-sidebar {
   position: sticky;
   top: 57px;                       /* header yüksekliği */
-  height: calc(100vh - 57px);
+  height: calc(100vh / var(--olcek, 1) - 57px);
   width: 290px;
   flex-shrink: 0;
   border-right: 1px solid var(--border-default);
@@ -183,7 +183,7 @@
   animation: fade-in var(--transition-base);
 }
 .sym-drawer {
-  width: min(720px, 94vw); height: 100%;
+  width: min(720px, calc(94vw / var(--olcek, 1))); height: 100%;
   background: var(--bg-app); border-left: 1px solid var(--border-strong);
   box-shadow: var(--shadow-xl);
   overflow-y: auto; padding: var(--space-5);

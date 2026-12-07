@@ -23,6 +23,7 @@ import { StatusBar } from './shell/StatusBar'
 import { Logo } from './components/common/Logo'
 import { usePiyasa } from './lib/piyasa'
 import { useUzman } from './lib/gorunum'
+import { useOlcek, otoOlcek, OLCEK_SECENEKLERI } from './lib/olcek'
 
 // ── Outlet Context — sayfalar bu ortak veriyi useOutletContext ile alır ──────
 export interface SharedData {
@@ -59,6 +60,7 @@ export default function App() {
   // Piyasa durumu arka uç takviminden (tatil + arife) — bkz. lib/piyasa.ts
   const piyasa = usePiyasa()
   const [uzman, setUzman] = useUzman()
+  const [olcek, olcekAyar, olcekAyarla] = useOlcek()
   const marketOpen = piyasa.islem
   const marketOpenRef = useRef(marketOpen)
   useEffect(() => { marketOpenRef.current = marketOpen }, [marketOpen])
@@ -376,6 +378,17 @@ export default function App() {
             <button aria-pressed={uzman} onClick={() => setUzman(true)}
                     title="Uzman: modelin ölçüleri, istatistikler ve bakım bilgisi de görünür">Uzman</button>
           </div>
+          {/* Arayüz boyutu (07.12.2026): Otomatik monitöre göre büyütür —
+              Full HD %100, 2K %120, 4K %150 (lib/olcek.ts). */}
+          <select className="olcek-sec" aria-label="Arayüz boyutu"
+                  value={olcekAyar === 'oto' ? 'oto' : String(olcekAyar)}
+                  onChange={e => olcekAyarla(e.target.value === 'oto' ? 'oto' : Number(e.target.value))}
+                  title={`Arayüz boyutu: şu an %${Math.round(olcek * 100)}. Otomatik, monitörün çözünürlüğüne göre büyütür (Full HD %100, 2K %120).`}>
+            <option value="oto">Aa Otomatik · %{Math.round((olcekAyar === 'oto' ? olcek : otoOlcek()) * 100)}</option>
+            {OLCEK_SECENEKLERI.map(o => (
+              <option key={o} value={String(o)}>Aa %{Math.round(o * 100)}</option>
+            ))}
+          </select>
           <button
             onClick={toggleTheme}
             title={theme === 'light' ? 'Karanlık temaya geç' : 'Aydınlık temaya geç'}

@@ -8,6 +8,7 @@ import { EmptyState, PageHeader, KPI, Icon, DataTable } from '../components/ui'
 import { AccuracyHeatmap, PredictionLifecycle, PredictionResults } from '../components/finance'
 import type { PredRow, PredSummary } from '../lib/types'
 import { downloadCsv, oranYuzde } from '../lib/format'
+import { vh } from '../lib/olcek'
 
 export function HistoryTab() {
   const [data, setData]       = useState<{ rows: PredRow[]; summary: PredSummary } | null>(null)
@@ -213,7 +214,7 @@ export function HistoryTab() {
               rows={filteredRows}
               rowKey={r => `${r.timestamp}-${r.symbol}`}
               defaultSort={{ key: 'timestamp', dir: 'desc' }}
-              maxHeight="60vh"
+              maxHeight={vh(60)}
               empty={filterSym || filterRec ? (
                 <EmptyState
                   icon={<Icon name="search" size={28} />}

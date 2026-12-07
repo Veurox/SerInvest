@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
+import { vh } from '../../lib/olcek'
 
 /**
  * Command Palette — VS Code / Linear / Raycast tarzı
@@ -96,7 +97,7 @@ export function CommandPalette({ open, onClose, commands }: CommandPaletteProps)
       position: 'fixed', inset: 0, background: 'var(--bg-overlay)',
       backdropFilter: 'blur(8px)', zIndex: 2000,
       display: 'flex', alignItems: 'flex-start', justifyContent: 'center',
-      paddingTop: '15vh',
+      paddingTop: vh(15),
     }}>
       <div onClick={e => e.stopPropagation()} style={{
         background: 'var(--bg-surface)',

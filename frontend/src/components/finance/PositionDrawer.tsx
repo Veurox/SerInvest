@@ -4,6 +4,7 @@ import { Sparkline } from './Sparkline'
 import { PnLValue } from './PnLValue'
 import { SignalPill } from './SignalPill'
 import { Button } from '../ui/Button'
+import { vh } from '../../lib/olcek'
 
 const API = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://localhost:8080/api'
 
@@ -99,7 +100,7 @@ export function PositionDrawer({ position, onClose, onSell }: PositionDrawerProp
     }}>
       <aside onClick={e => e.stopPropagation()} style={{
         background: 'var(--bg-surface)',
-        width: '100%', maxWidth: '540px', height: '100vh', overflowY: 'auto',
+        width: '100%', maxWidth: '540px', height: vh(100), overflowY: 'auto',
         borderLeft: '1px solid var(--border-strong)',
         boxShadow: 'var(--shadow-xl)',
         animation: 'drawer-slide 240ms ease-out',

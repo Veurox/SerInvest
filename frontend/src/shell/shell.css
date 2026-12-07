@@ -9,8 +9,9 @@
 .shell {
   display: flex;
   flex-direction: column;
-  height: 100vh;
-  height: 100dvh;              /* mobil tarayıcı adres çubuğu payı */
+  /* Ölçek telafisi (lib/olcek.ts): kökteki zoom vh'yi de büyütür. */
+  height: calc(100vh / var(--olcek, 1));
+  height: calc(100dvh / var(--olcek, 1));  /* mobil tarayıcı adres çubuğu payı */
   overflow: hidden;            /* kaydırma İÇERİDE olur, sayfada değil */
 }
 
@@ -211,6 +212,19 @@
   color: var(--accent);
   background: var(--accent-bg);
 }
+
+/* Arayüz boyutu seçici (lib/olcek.ts) — Sade/Uzman ile aynı boy */
+.olcek-sec {
+  height: 28px;
+  padding: 0 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--bg-surface-2);
+  color: var(--text-secondary);
+  font: inherit; font-size: 12px; font-weight: 600;
+  cursor: pointer;
+}
+.olcek-sec:hover { color: var(--text-primary); }
 
 /* Sade görünümde yalnız uzmana yönelik dipnot/istatistikler gizlenir. */
 .shell.sade .uzman-only { display: none !important; }

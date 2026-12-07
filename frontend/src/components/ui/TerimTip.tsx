@@ -29,6 +29,7 @@
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { terimBul } from '../../lib/terimler'
+import { olcekNe } from '../../lib/olcek'
 
 const GENISLIK = 300      // ipucu kutusunun azami genişliği (px)
 const BOSLUK = 8          // tetikleyici ile kutu arası
@@ -48,12 +49,16 @@ export function TerimTip({ ad, children }: { ad: string; children?: ReactNode })
     if (!el) return
     setYeniDil(!!el.closest('.ui2'))
     const r = el.getBoundingClientRect()
+    // Ölçüler GÖRSEL piksel (kökteki zoom dahil, lib/olcek.ts); balon sayfa
+    // pikseliyle konumlanır → sonda ölçeğe bölünür.
+    const z = olcekNe()
     // Aşağıda yer yoksa yukarı çevir. 200px, en uzun metnin kabaca yüksekliği.
-    const ust = r.bottom + 200 > window.innerHeight && r.top > 200
-    const yari = GENISLIK / 2
+    const ust = r.bottom + 200 * z > window.innerHeight && r.top > 200 * z
+    const yari = (GENISLIK / 2) * z
     const x = Math.min(Math.max(r.left + r.width / 2, yari + 8),
                        window.innerWidth - yari - 8)
-    setKonum({ x, y: ust ? r.top - BOSLUK : r.bottom + BOSLUK, ust })
+    const y = ust ? r.top - BOSLUK * z : r.bottom + BOSLUK * z
+    setKonum({ x: x / z, y: y / z, ust })
   }, [])
 
   const kapat = useCallback(() => setKonum(null), [])

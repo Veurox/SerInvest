@@ -10,6 +10,7 @@ import './components/ui/datatable.css'
 import './shell/shell.css'
 import './components/multichart/multichart.css'
 import App from './App.tsx'
+import { olcekBaslat } from './lib/olcek'
 import { ToastProvider } from './components/ui/Toast'
 
 // ── Sayfalar (route'lar) ─────────────────────────────────────────────────────
@@ -22,6 +23,10 @@ import ModelPortfolioPage from './pages/ModelPortfolioPage'
 import NewsPage from './pages/NewsPage'
 import { PortfolioTab } from './tabs/PortfolioTab'
 import { HistoryTab } from './tabs/HistoryTab'
+
+// Monitöre göre ölçek — ilk çizimden önce, sayfa bir an küçük görünüp
+// büyümesin (lib/olcek.ts).
+olcekBaslat()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

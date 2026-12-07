@@ -17,6 +17,7 @@ import {
   type IChartApi, type ISeriesApi,
 } from 'lightweight-charts'
 import { barAtOrBefore, cleanBars, toCandles, toLine, toVolume, type Bar } from '../../lib/bars'
+import { useOlcek } from '../../lib/olcek'
 
 export type { Bar }
 
@@ -132,11 +133,19 @@ export function PriceChart({
   // Dışarıdan pencere dayatılıyor mu? ResizeObserver'ın sığdırma yapıp
   // sayfanın penceresini ezmemesi için kurulum efektinden okunur.
   const rangeRef = useRef<{ from: number; to: number } | null>(visibleRange)
+  // Ekran ölçeği (lib/olcek.ts). Kökteki CSS zoom altında kütüphane fare
+  // konumunu görsel pikselle, boyunu kendi pikseliyle ölçüyor ve artı imleci
+  // fareden kayıyordu. Grafik kutusu zoom'dan muaf (zoom: 1/ölçek); yazı
+  // boyu ayrıca ölçekle büyütülür ki çevresiyle aynı boyda dursun.
+  const [olcek] = useOlcek()
+  const olcekRef = useRef(olcek)
+  const yaziBoyu = compact ? 9 : 11
   // Son değerler render sırasında değil, çizimden önce yazılır (React kuralı:
   // render saf olmalı; render sırasında ref'e yazmak eşzamanlı modda tutarsızlık doğurur).
   useLayoutEffect(() => {
     cbRef.current = onCrosshair
     rangeRef.current = visibleRange
+    olcekRef.current = olcek
   })
 
   // ── Kurulum: yalnız görsel yapı değişince ─────────────────────────────────
@@ -153,7 +162,7 @@ export function PriceChart({
       layout: {
         background: { color: 'transparent' },
         textColor: text,
-        fontSize: compact ? 9 : 11,
+        fontSize: (compact ? 9 : 11) * olcekRef.current,
         fontFamily: cssVar(box, '--t-mono', 'ui-monospace, monospace'),
         attributionLogo: false,          // kütüphane rozeti — kendi arayüzümüz
       },
@@ -270,6 +279,11 @@ export function PriceChart({
     }
   }, [kind, compact, showAxes, showVolume, precision, interactive, percent])
 
+  // Ölçek değişince (pencere başka monitöre taşındı) yalnız yazı boyu.
+  useEffect(() => {
+    chartRef.current?.applyOptions({ layout: { fontSize: yaziBoyu * olcek } })
+  }, [olcek, yaziBoyu])
+
   // ── Veri ─────────────────────────────────────────────────────────────────
   useEffect(() => {
     const main = mainRef.current
@@ -361,5 +375,10 @@ export function PriceChart({
     // Kurulum efektiyle aynı bağımlılıklar — yukarıdaki nota bak.
   }, [overlays, compact, kind, showAxes, showVolume, precision, interactive, percent])
 
-  return <div ref={boxRef} style={{ width: '100%', height }} />
+  return (
+    <div style={{ width: '100%', height }}>
+      <div ref={boxRef}
+           style={{ width: '100%', height: '100%', zoom: olcek === 1 ? undefined : 1 / olcek }} />
+    </div>
+  )
 }
