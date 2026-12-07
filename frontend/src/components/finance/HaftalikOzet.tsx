@@ -35,6 +35,16 @@ interface Ozet {
     /** Haftanın tamamı en eski saklanan yedekten önce: yedekler silinmiş. */
     en_eski?: string | null; saklanmiyor?: boolean
   }
+  /** Son geri yükleme sınaması — şu anki durum (yedek servisi 30 günde bir sınar). */
+  geri_yukleme?: {
+    erisim: boolean; adet?: number
+    son?: {
+      zaman: string; gun: string; yas_gun: number; sonuc: string; sure_sn: number | null
+      tahmin_gunlugu: { yedek: number; canli: number; eksik: number } | null
+      postgres: { tablo: number; satir: number; canli_satir: number } | null
+      sorunlar: string[]
+    } | null
+  }
   disk: {
     olcum: { gun: string; veri_bayt: number; yedek_bayt: number | null } | null
     taban_gun?: string
@@ -113,6 +123,7 @@ export function HaftalikOzet() {
   const y = oz.yedek
   const d = oz.disk
   const m = oz.model
+  const gy = oz.geri_yukleme
   const sonradan = oz.islem_gunleri.filter(g => g.durum === 'sonradan').length
   const yedekGun = y.gunler?.filter(g => g.var).length ?? 0
   const kapanan = oz.islem_gunleri.filter(g => g.durum === 'canli' || g.durum === 'sonradan').length
@@ -255,6 +266,16 @@ export function HaftalikOzet() {
               ))}
             </div>
           )}
+          {h.devam_ediyor && gy?.erisim && (
+            <div className="u-sub ho-sinama">
+              {gy.son
+                ? <>Geri yükleme en son <b>{tarih(gy.son.gun)}</b> denendi:{' '}
+                    <b style={{ color: gy.son.sonuc === 'GECTI' ? 'var(--u-up)' : 'var(--u-down)' }}>
+                      {gy.son.sonuc === 'GECTI' ? 'sorunsuz' : 'sorun çıktı'}</b>.</>
+                : 'Yedekten geri yükleme henüz denenmedi.'}
+              <span className="ho-ipucu"> Yedek 30 günde bir gerçekten geri yüklenip denenir.</span>
+            </div>
+          )}
         </div>
       </div>
 
@@ -305,6 +326,12 @@ export function HaftalikOzet() {
                 ? 'Öz denetimde sorun yok.'
                 : <>Öz denetim: {m.oz_denetim.sorunlar.map(s => `${s.durum === 'FAIL' ? 'ihlal' : 'uyarı'} — ${s.baslik}`).join('; ')}.</>)
             : 'Öz denetim sonucu yok.'}
+          {gy?.son && <>
+            {' '}Geri yükleme sınaması {tarih(gy.son.gun)}: {gy.son.sonuc === 'GECTI' ? 'geçti' : 'kaldı'}
+            {gy.son.tahmin_gunlugu && <> — tahmin günlüğü {fmt(gy.son.tahmin_gunlugu.yedek, 0)} satır</>}
+            {gy.son.postgres && <>, veritabanı {gy.son.postgres.tablo} tablo · {fmt(gy.son.postgres.satir, 0)} satır</>}
+            {gy.son.sure_sn != null && <> ({gy.son.sure_sn} sn)</>}.
+          </>}
           {' '}Özet {new Date(oz.hesaplandi).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })}'de hesaplandı.
         </div>
       </div>

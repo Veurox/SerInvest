@@ -9,10 +9,17 @@
 # Çıktı: /yedek/otomatik/YYYYMMDD/{oracle-data.tar.gz, tefas-data.tar.gz,
 #        postgres.sql.gz, TAMAM}
 # Geri yükleme: scripts/restore.ps1 (postgres) + tar xzf (klasörler).
+#
+# Geri yükleme SINAMASI (07.12.2026): son sınamanın üstünden $SINAMA_GUN gün
+# geçtiyse en yeni yedek geçici bir yere gerçekten geri yüklenir ve canlıyla
+# karşılaştırılır (scripts/geri_yukleme_sina.sh). Sonuç
+# backups/geri_yukleme_sinama.jsonl — "Bu hafta" ekranı gösterir, aksarsa uyarır.
 # =============================================================================
 set -u
 KOK=/yedek/otomatik
 GUN=${YEDEK_GUN:-14}
+SINAMA_GUN=${SINAMA_GUN:-30}
+SINAMA_KAYIT=/yedek/geri_yukleme_sinama.jsonl
 mkdir -p "$KOK"
 
 yedek_al() {
@@ -48,7 +55,17 @@ yedek_al() {
     done
 }
 
+# Son sınama $SINAMA_GUN günden eskiyse (ya da hiç yoksa) sınama zamanı.
+sinama_zamani() {
+    [ -f /geri_yukleme_sina.sh ] || return 1
+    [ -z "$(find "$SINAMA_KAYIT" -mtime -"$SINAMA_GUN" 2>/dev/null)" ]
+}
+
 while true; do
     yedek_al || echo "[yedek] bir saat sonra yeniden denenecek"
+    # Takılırsa yedek döngüsünü kilitlemesin: en fazla 15 dakika.
+    if sinama_zamani; then
+        timeout 900 sh /geri_yukleme_sina.sh || echo "[yedek] geri yükleme sınaması GEÇMEDİ — ayrıntı: $SINAMA_KAYIT"
+    fi
     sleep 3600
 done

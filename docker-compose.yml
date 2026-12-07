@@ -295,6 +295,8 @@ services:
       - ./tefas-data:/kaynak/tefas-data:ro
       - ./backups:/yedek
       - ./scripts/yedek.sh:/yedek.sh:ro
+      # Geri yükleme sınaması (07.12.2026): docker exec serinvest-yedek sh /geri_yukleme_sina.sh
+      - ./scripts/geri_yukleme_sina.sh:/geri_yukleme_sina.sh:ro
     entrypoint: ["sh", "/yedek.sh"]
     networks:
       - market-network

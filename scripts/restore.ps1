@@ -10,6 +10,9 @@
 #   .\scripts\restore.ps1 -BackupDir backups\otomatik\20261018 -Deneme   # hiçbir şeye dokunmaz, yedeği sınar
 #   .\scripts\restore.ps1 -BackupDir backups\otomatik\20261018           # geri yükler (onay ister)
 #
+# Yedeğin GERÇEKTEN geri yüklenebildiğinin sınaması (canlıya dokunmaz; yedek
+# servisi 30 günde bir kendisi yapar):  docker exec serinvest-yedek sh /geri_yukleme_sina.sh
+#
 # NEDEN YENİDEN YAZILDI (18.10.2026): eski betik yalnız elle yedek biçimini
 # arıyordu; otomatik yedekte hiçbir dosya bulamayıp yine de "tamamlandı"
 # diyordu. Ayrıca dökümü DOLU veritabanının üstüne yüklüyordu (tablo

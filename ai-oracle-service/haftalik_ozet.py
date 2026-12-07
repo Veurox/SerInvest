@@ -13,7 +13,9 @@ Bölümler (planın üç maddesi + modelin haftası):
   • Vadesi dolan tahminler — bu hafta yargılanması gerekenler; vadesi geçip
     değerlendirilmemiş olan varsa uyarı (değerlendirme akşam 19:00'da, makine
     o saatte kapalıysa birikir).
-  • Yedek — her günün yedeği var mı, en son yedek ne zaman.
+  • Yedek — her günün yedeği var mı, en son yedek ne zaman; yedekten geri
+    yükleme en son ne zaman sınandı ve geçti mi (yedek servisi 30 günde bir
+    sınar — scripts/geri_yukleme_sina.sh).
   • Disk — veri ve yedek klasörlerinin boyu; haftalık büyüme GÜNLÜK ÖLÇÜM
     kaydından (disk_olcum.jsonl). Ölçüm geçmişi olmadan büyüme hesaplanamaz,
     bu yüzden ölçüm zamanlayıcıyla her gün alınır.
@@ -43,9 +45,14 @@ YEDEK_KOK = Path(os.environ.get("YEDEK_KOK", "/backups/otomatik"))
 # Veri klasörü = oracle-data (konteynerde /app/models). ML_DIR onun alt klasörü.
 VERI_KOK = ML_DIR.parent
 OLCUM_DOSYASI = ML_DIR / "disk_olcum.jsonl"
+# Geri yükleme sınaması kaydı — yedek servisi yazar (backups/geri_yukleme_sinama.jsonl).
+GERI_YUKLEME_KAYDI = Path(os.environ.get("GERI_YUKLEME_KAYDI",
+                                         str(YEDEK_KOK.parent / "geri_yukleme_sinama.jsonl")))
 
 # Uyarı eşikleri
 YEDEK_YAS_UYARI_GUN = 2                # son yedek bundan eskiyse uyar
+# Yedek servisi 30 günde bir sınar; makine birkaç gün kapalı kalabilir.
+GERI_YUKLEME_UYARI_GUN = 35
 DISK_BUYUME_UYARI_BAYT = 50 * 1024**2  # haftada 50 MB'den fazla büyüme
 EN_BUYUK_DOSYA = 15                    # ölçümde tutulan dosya sayısı
 
@@ -248,6 +255,34 @@ def yedek_durumu(pzt: dt.date, bugun: dt.date, kok: Path | None = None) -> dict:
     }
 
 
+def geri_yukleme_durumu(bugun: dt.date, yol: Path | None = None) -> dict:
+    """Son geri yükleme sınaması. "Denenmeden yedek yedek sayılmaz" (Faz 4)."""
+    yol = yol or GERI_YUKLEME_KAYDI
+    if not yol.parent.exists():
+        return {"erisim": False}
+    kayitlar = []
+    if yol.exists():
+        for satir in yol.read_text(encoding="utf-8").splitlines():
+            try:
+                k = json.loads(satir)
+            except ValueError:
+                continue
+            if isinstance(k, dict) and isinstance(k.get("zaman"), str):
+                kayitlar.append(k)
+    if not kayitlar:
+        return {"erisim": True, "son": None, "adet": 0}
+    s = kayitlar[-1]
+    gun = dt.date.fromisoformat(s["zaman"][:10])
+    return {
+        "erisim": True,
+        "adet": len(kayitlar),
+        "son": {"zaman": s["zaman"], "gun": gun.isoformat(), "yas_gun": (bugun - gun).days,
+                "sonuc": s.get("sonuc"), "yedek": s.get("yedek"), "sure_sn": s.get("sure_sn"),
+                "tahmin_gunlugu": s.get("tahmin_gunlugu"), "postgres": s.get("postgres"),
+                "sorunlar": s.get("sorunlar") or [], "uyarilar": s.get("uyarilar") or []},
+    }
+
+
 # ── 4. Disk ölçümü ───────────────────────────────────────────────────────────
 
 def disk_olc(simdi: dt.datetime | None = None) -> dict:
@@ -359,6 +394,10 @@ def model_ozeti(pzt: dt.date, paz: dt.date) -> dict:
 
 # ── Hepsi ────────────────────────────────────────────────────────────────────
 
+def _tarih(iso: str) -> str:
+    return dt.date.fromisoformat(iso).strftime("%d.%m.%Y")
+
+
 def _mb(b: int | None) -> str:
     return "—" if b is None else f"{b / 1024**2:.1f}".replace(".", ",") + " MB"
 
@@ -390,6 +429,20 @@ def uyarilar(oz: dict) -> list[str]:
     elif (not oz["hafta"]["devam_ediyor"] and not y.get("saklanmiyor")
           and not any(g["var"] for g in y.get("gunler", []))):
         u.append("Bu hafta hiç yedek alınmadı — program o hafta hiç açılmamış olmalı.")
+    # Geri yükleme sınaması şu anki durum — yalnız süren haftada uyarılır.
+    gy = oz.get("geri_yukleme") or {}
+    if oz["hafta"]["devam_ediyor"] and gy.get("erisim"):
+        s = gy.get("son")
+        if s is None:
+            u.append("Yedekten geri yükleme henüz hiç sınanmadı. Yedek servisi bunu program "
+                     "açıkken kendiliğinden yapar.")
+        elif s.get("sonuc") != "GECTI":
+            neden = (s.get("sorunlar") or ["ayrıntı kayıtta"])[0]
+            u.append(f"Son geri yükleme sınaması ({_tarih(s['gun'])}) geçmedi: {neden}. "
+                     f"Yedek geri yüklenemeyebilir — bakmak gerekir.")
+        elif s["yas_gun"] > GERI_YUKLEME_UYARI_GUN:
+            u.append(f"Yedekten geri yükleme en son {s['yas_gun']} gün önce sınandı. Yedek "
+                     f"servisi bunu 30 günde bir, program açıkken kendiliğinden yapar.")
     b = (oz["disk"] or {}).get("buyume")
     if b and b.get("veri_bayt") is not None and b["veri_bayt"] > DISK_BUYUME_UYARI_BAYT:
         u.append(f"Veri klasörü bu hafta {_mb(b['veri_bayt'])} büyüdü; olağandan fazla.")
@@ -420,6 +473,7 @@ def ozet(gun: dt.date | None = None, simdi: dt.datetime | None = None) -> dict:
         "islem_gunleri": islem_gunleri(pzt, simdi, tahminler, golge),
         "tahminler": tahmin_ozeti(pzt, paz, bugun_utc, tahminler),
         "yedek": yedek_durumu(pzt, simdi.date()),
+        "geri_yukleme": geri_yukleme_durumu(simdi.date()),
         "disk": disk_ozeti(pzt, paz, olcumler()),
         "model": model_ozeti(pzt, paz),
     }

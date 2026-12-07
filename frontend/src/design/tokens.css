@@ -734,3 +734,4 @@
   font-variant-numeric: tabular-nums;
 }
 .ui2 .ho-dosya span { color: var(--u-text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ui2 .ho-sinama { margin-top: var(--u-s2); }
