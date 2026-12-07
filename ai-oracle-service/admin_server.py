@@ -756,6 +756,28 @@ def _admin_make_app():
             return jsonify(selftest.run())
         return jsonify(cached)
 
+    # ── GET /admin/haftalik-ozet ──────────────────────────────────────────────
+    @app.get("/admin/haftalik-ozet")
+    def admin_haftalik_ozet():
+        """
+        Haftalık özet (PLAN_2026-10 Faz 4): kaçan işlem günleri, vadesi dolan
+        tahminler, yedek, disk büyümesi, modelin haftası. ?gun=YYYY-MM-DD o
+        günün haftası (yoksa bu hafta). Yalnız okur.
+        """
+        import haftalik_ozet
+        gun = None
+        if request.args.get("gun"):
+            try:
+                gun = datetime.date.fromisoformat(request.args["gun"])
+            except ValueError:
+                return jsonify({"error": "gun YYYY-MM-DD olmalı"}), 400
+            if gun > datetime.date.today():
+                return jsonify({"error": "gelecek hafta için özet yok"}), 400
+        try:
+            return jsonify(haftalik_ozet.ozet(gun))
+        except Exception as e:
+            return jsonify({"error": str(e)}), 500
+
     # ── GET /admin/config ─────────────────────────────────────────────────────
     @app.get("/admin/config")
     def admin_config():

@@ -122,6 +122,12 @@ def main():
     import selftest
     _safe(lambda: selftest.run(send_syslog=send_syslog), "boot selftest")
 
+    # 1d. Haftalık özetin disk ölçümü (07.12.2026). Büyüme ancak ölçüm
+    #     geçmişinden hesaplanır; günde bir kayıt yeter (ikinci çağrı bir şey
+    #     yapmaz). Boot + öğlen + akşam: makine hangi saatte açıksa o gün yakalanır.
+    import haftalik_ozet
+    _safe(haftalik_ozet.disk_kaydet, "boot disk ölçümü")
+
     # 2. Periyodik analiz döngüsü — her CYCLE_MIN dakikada bir
     schedule.every(CYCLE_MIN).minutes.do(ml_live.run_ml_cycle, model_holder=model_holder)
 
@@ -143,6 +149,10 @@ def main():
 
     # 4c. Öz denetim — sağlık kontrolünden sonra (taze raporlarla sınasın)
     schedule.every().day.at("19:25").do(selftest.run, send_syslog=send_syslog)
+
+    # 4d. Disk ölçümü — günde bir kayıt (haftalık özetin büyüme hesabı için).
+    for saat in ("12:00", "19:30"):
+        schedule.every().day.at(saat).do(lambda: _safe(haftalik_ozet.disk_kaydet, "disk ölçümü"))
 
     # 5. KORUMALI öğrenme — haftada bir şampiyon-rakip. Körü körüne retrain YOK:
     #    rakip yalnız bağımsız pencerede şampiyonu net geçerse terfi eder.

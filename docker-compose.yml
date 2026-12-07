@@ -149,6 +149,9 @@ services:
       # klasörle birlikte gelir, named volume gibi geride kalmaz (07/2026 kararı).
       - ./oracle-data:/app/models
       - ./shared:/shared:ro            # Paylaşılan symbols.json (read-only)
+      # Haftalık özet yedeklerin var olup olmadığını ve boyunu okur (07.12.2026).
+      # Salt okunur: oracle yedeğe dokunamaz; yazan tek servis "yedek".
+      - ./backups:/backups:ro
     networks:
       - market-network
     restart: unless-stopped

@@ -14,7 +14,7 @@ import { useUzman } from '../lib/gorunum'
 import { PageHeader } from '../components/ui'
 import { useSearchParams } from 'react-router-dom'
 import { ModelStory, JobStatus, SelfTestPanel, ModelVersions, ModelEvidence, GolgeSinav,
-         RiskFilterPanel, DataDepth } from '../components/finance'
+         RiskFilterPanel, DataDepth, HaftalikOzet } from '../components/finance'
 import { useToast } from '../components/ui/toastBaglam'
 import type { SysLog, TrainingInfo, AdminStatus } from '../lib/types'
 import { fmt, oranYuzde } from '../lib/format'
@@ -83,14 +83,16 @@ function Fold({ title, hint, children, open: initOpen = false }:
 // ── Sekmeler (Faz E) ─────────────────────────────────────────────────────────
 // Her sekme TEK bir soruya cevap verir; "bir sürü şey var ama ne olduğunu
 // anlamıyorum" şikâyeti dokuz bölümün tek kaydırmada olmasından geliyordu.
-type TabId = 'durum' | 'kanit' | 'kunye'
+type TabId = 'durum' | 'hafta' | 'kanit' | 'kunye'
 const TABS: { id: TabId; label: string; q: string }[] = [
   { id: 'durum', label: 'Durum',  q: 'bir şey bozuk mu?' },
+  { id: 'hafta', label: 'Bu hafta', q: 'sistem işini yaptı mı?' },
   { id: 'kanit', label: 'Kanıt',  q: 'gerçekten bir şey biliyor mu?' },
   { id: 'kunye', label: 'Künye',  q: 'nasıl kuruldu, nasıl yönetilir?' },
 ]
 const TAB_SUB: Record<TabId, string> = {
   durum: 'Sağlık, zamanlanmış işler ve kontroller',
+  hafta: 'Kaçan günler, sonucu belli olan tahminler, yedek ve disk — haftada bir bakış',
   kanit: 'Ölçülmüş tahmin gücü — ve o ölçünün belirsizliği',
   kunye: 'Eğitim künyesi, sürümler ve modelin baktığı göstergeler',
 }
@@ -535,6 +537,8 @@ export default function ModelPage() {
         )}
       </Fold>
       </>}
+
+      {tab === 'hafta' && <HaftalikOzet />}
 
       {tab === 'kanit' && <>
         {/* Alternatif verinin derinliği — "ne zaman daha iyisi olur" (Faz B) */}
