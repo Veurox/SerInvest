@@ -9,6 +9,7 @@ tavsiyesi bu yüzden bilerek gelmedi.
 Varlık türleri ve miktar birimi
   HISSE — BIST hissesi, adet
   ALTIN — 24 ayar gram altın, gram (tek satır, kodu GRAM)
+  GUMUS — gram gümüş, gram (tek satır, kodu GRAM; 14.12.2026 eklendi)
   FON   — TEFAS fonu, pay adedi
 Her varlık: miktar + ortalama BİRİM maliyet (TL). Kullanıcı toplam maliyeti
 girerse birim maliyet ondan hesaplanır. Alım satım yapınca tek satır güncellenir
@@ -19,6 +20,8 @@ Fiyat
           kurumun gösterdiği fiyat). Seans içinde son bar o günün anlık fiyatı.
   altın — ons ($, GC=F) × USD/TRY ÷ 31,1035. Üst şeritteki gram altınla aynı
           hesap; bankanın alış fiyatı alış-satış farkı kadar altında kalır.
+  gümüş — aynı hesap, ons gümüş (SI=F). Gümüşte bankanın alış-satış farkı
+          altındakinden geniştir; piyasa değeriyle banka fiyatı daha çok ayrışır.
   fon   — TEFAS birim pay değeri, tefas-service üzerinden. Portföydeki fonlar
           koduyla tazelenir (izlenen dört kategorinin dışındakiler de).
 
@@ -60,9 +63,13 @@ GUNLUK_DOSYASI = VERI_KOK / "portfoyum_gunluk.jsonl"
 TEFAS_URL = os.environ.get("TEFAS_URL", "http://tefas-service:5003")
 
 ONS_GRAM = 31.1035                      # bir troy ons, gram
-TURLER = {"HISSE": "Hisse", "ALTIN": "Gram altın", "FON": "Fon"}
-ALTIN_KOD = "GRAM"
-ALTIN_AD = "Gram altın (24 ayar)"
+TURLER = {"HISSE": "Hisse", "ALTIN": "Gram altın", "GUMUS": "Gram gümüş", "FON": "Fon"}
+MADEN_KOD = "GRAM"
+# Değerli madenler: ons fiyatının yfinance sembolü ve görünen ad.
+MADENLER = {
+    "ALTIN": {"yf": "GC=F", "ad": "Gram altın (24 ayar)"},
+    "GUMUS": {"yf": "SI=F", "ad": "Gram gümüş"},
+}
 FIYAT_ONBELLEK_SN = 300                 # aynı sembolü 5 dk içinde yeniden indirme
 GECMIS = "1mo"                          # günlük bar geçmişi (sonradan kayıt için pay)
 
@@ -122,22 +129,22 @@ def _dogrula_kaynak(tur: str, kod: str, fon_kodlari: list[str]) -> str | None:
             raise PortfoyHatasi(f"TEFAS'ta {kod} kodlu fon bulunamadı.")
         f = fon_fiyati(kod)
         return (f or {}).get("ad")
-    return ALTIN_AD
+    return MADENLER[tur]["ad"]
 
 
 def kaydet(girdi: dict, simdi: dt.datetime | None = None, dogrula: bool = True) -> dict:
     """
     Yeni varlık ekler ya da `id` verilmişse günceller. Döner: kaydedilen varlık.
 
-    girdi: tur, kod (altında gerekmez), miktar, birim_maliyet YA DA toplam_maliyet,
+    girdi: tur, kod (madende gerekmez), miktar, birim_maliyet YA DA toplam_maliyet,
     not (isteğe bağlı), id (güncellemede).
     """
     simdi = simdi or dt.datetime.now()
     tur = str(girdi.get("tur") or "").strip().upper()
     if tur not in TURLER:
-        raise PortfoyHatasi("Tür hisse, altın ya da fon olmalı.")
-    if tur == "ALTIN":
-        kod = ALTIN_KOD
+        raise PortfoyHatasi("Tür hisse, altın, gümüş ya da fon olmalı.")
+    if tur in MADENLER:
+        kod = MADEN_KOD
     else:
         kod = str(girdi.get("kod") or "").strip().upper()
         if kod.endswith(".IS"):
@@ -162,7 +169,7 @@ def kaydet(girdi: dict, simdi: dt.datetime | None = None, dogrula: bool = True) 
     if vid and mevcut is None:
         raise PortfoyHatasi("Düzenlenecek varlık bulunamadı.")
     if any(v["tur"] == tur and v["kod"] == kod and v["id"] != vid for v in liste):
-        ad = TURLER[tur] if tur == "ALTIN" else kod
+        ad = TURLER[tur] if tur in MADENLER else kod
         raise PortfoyHatasi(f"{ad} zaten listede — o satırı düzenle.")
 
     ad = mevcut.get("ad") if mevcut and mevcut["tur"] == tur and mevcut["kod"] == kod else None
@@ -237,14 +244,15 @@ def hisse_fiyati(kod: str, gun: str | None = None) -> dict | None:
     return iki_nokta(_gunluk_kapanislar(f"{kod}.IS"), gun)
 
 
-def altin_fiyati(gun: str | None = None) -> dict | None:
-    ons = iki_nokta(_gunluk_kapanislar("GC=F"), gun)
+def maden_fiyati(tur: str, gun: str | None = None) -> dict | None:
+    """Gram fiyatı (TL): ons ($) × USD/TRY ÷ 31,1035."""
+    ons = iki_nokta(_gunluk_kapanislar(MADENLER[tur]["yf"]), gun)
     kur = iki_nokta(_gunluk_kapanislar("USDTRY=X"), gun)
     if not ons or not kur:
         return None
     out = {"fiyat": ons["fiyat"] * kur["fiyat"] / ONS_GRAM,
            "tarih": max(ons["tarih"], kur["tarih"]),
-           "onceki": None, "onceki_tarih": None, "ad": ALTIN_AD}
+           "onceki": None, "onceki_tarih": None, "ad": MADENLER[tur]["ad"]}
     if ons["onceki"] and kur["onceki"]:
         out["onceki"] = ons["onceki"] * kur["onceki"] / ONS_GRAM
         out["onceki_tarih"] = max(ons["onceki_tarih"], kur["onceki_tarih"])
@@ -290,8 +298,8 @@ def fiyatlari_topla(liste: list[dict], gun: str | None = None) -> dict[str, dict
         try:
             if v["tur"] == "HISSE":
                 out[_anahtar(v)] = hisse_fiyati(v["kod"], gun)
-            elif v["tur"] == "ALTIN":
-                out[_anahtar(v)] = altin_fiyati(gun)
+            elif v["tur"] in MADENLER:
+                out[_anahtar(v)] = maden_fiyati(v["tur"], gun)
             else:
                 out[_anahtar(v)] = fon_fiyati(v["kod"], gun)
         except Exception as e:
@@ -355,7 +363,7 @@ def degerle(liste: list[dict], fiyatlar: dict[str, dict | None]) -> dict:
             "kz_oran": _r(deger / maliyet - 1, 6) if maliyet else None,
             "gunluk": _r(gunluk) if degisen else None,
             "gunluk_oran": _r(gunluk / taban, 6) if taban else None,
-            "eksik": [s["kod"] if s["tur"] != "ALTIN" else TURLER["ALTIN"]
+            "eksik": [TURLER[s["tur"]] if s["tur"] in MADENLER else s["kod"]
                       for s in satirlar if s["deger"] is None],
         },
         "dagilim": dagilim,

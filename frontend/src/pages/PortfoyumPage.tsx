@@ -1,8 +1,8 @@
 // =============================================================================
 // Portföyüm — kullanıcının GERÇEK varlıkları (14.12.2026)
 // -----------------------------------------------------------------------------
-// Soru: "Param bugün ne yaptı?" Hisse (adet), 24 ayar gram altın (gram) ve
-// TEFAS fonları (pay). Her satır miktar + ortalama maliyet; değerleme oracle'da
+// Soru: "Param bugün ne yaptı?" Hisse (adet), 24 ayar gram altın ve gram
+// gümüş (gram), TEFAS fonları (pay). Her satır miktar + ortalama maliyet; değerleme oracle'da
 // (ai-oracle-service/portfoyum.py), bu sayfa yalnız gösterir ve girdi alır.
 //
 // Eski Portföyüm sayfasının (alış/satış defteri, temettü, "TUT/SAT/EKLE"
@@ -10,7 +10,7 @@
 // ölçüldü (docs/MODEL_KANIT.md). Modelin sanal portföyü ayrı sayfada.
 //
 // Fiyat tarihleri: fon fiyatı TEFAS'ın yayımladığı son gün — HER ZAMAN tarihiyle
-// yazılır (kullanıcı kararı 14.12.2026). Hisse/altın tarihi yalnız bugün
+// yazılır (kullanıcı kararı 14.12.2026). Hisse/maden tarihi yalnız bugün
 // değilse yazılır (hafta sonu, tatil, eksik veri).
 // =============================================================================
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
@@ -18,7 +18,7 @@ import { ADMIN, adminFetch } from '../lib/api'
 import { fmt, oranYuzde } from '../lib/format'
 import { COMPANY_NAMES } from '../lib/companies'
 
-type Tur = 'HISSE' | 'ALTIN' | 'FON'
+type Tur = 'HISSE' | 'ALTIN' | 'GUMUS' | 'FON'
 
 interface Satir {
   id: string; tur: Tur; kod: string; ad: string | null; not: string
@@ -45,9 +45,16 @@ interface Durum {
 const TURLER: { tur: Tur; ad: string; grup: string; birim: string; miktarAd: string }[] = [
   { tur: 'HISSE', ad: 'Hisse',      grup: 'Hisseler', birim: 'adet', miktarAd: 'Adet' },
   { tur: 'ALTIN', ad: 'Gram altın', grup: 'Altın',    birim: 'gram', miktarAd: 'Gram' },
+  { tur: 'GUMUS', ad: 'Gram gümüş', grup: 'Gümüş',    birim: 'gram', miktarAd: 'Gram' },
   { tur: 'FON',   ad: 'Fon',        grup: 'Fonlar',   birim: 'pay',  miktarAd: 'Pay adedi' },
 ]
 const turBilgi = (t: Tur) => TURLER.find(x => x.tur === t)!
+/** Değerli madenler: kodu yok (tek satır), değeri ons × dolar kurundan. */
+const MADEN: Partial<Record<Tur, { alt: string; aciklama: string }>> = {
+  ALTIN: { alt: '24 ayar', aciklama: '24 ayar gram altın.' },
+  GUMUS: { alt: 'saf (999)', aciklama: 'Gram gümüş.' },
+}
+const madenMi = (t: Tur) => t in MADEN
 
 const AYLAR = ['Oca', 'Şub', 'Mar', 'Nis', 'May', 'Haz', 'Tem', 'Ağu', 'Eyl', 'Eki', 'Kas', 'Ara']
 const kisaTarih = (iso: string | null) => {
@@ -68,7 +75,7 @@ const ton = (x: number | null | undefined) => (x == null || x === 0 ? '' : x > 0
  *  daha ince (54,6738 · 0,924990) — küçük fonlarda iki basamak değişimi yutar. */
 const fiyatBasamak = (f: number, tur: Tur = 'HISSE') =>
   tur === 'FON' ? (f < 10 ? 6 : 4) : f < 10 ? 4 : 2
-/** Miktar: gram altın ve fon payı küsuratlı olabilir; gereksiz sıfır yazma. */
+/** Miktar: gram ve fon payı küsuratlı olabilir; gereksiz sıfır yazma. */
 const miktarYaz = (m: number) => m.toLocaleString('tr-TR', { maximumFractionDigits: 4 })
 
 /**
@@ -136,8 +143,8 @@ export default function PortfoyumPage() {
             <Tablo d={d} onDuzenle={s => setForm(s)} onSil={s => setSilinecek(s)} />
             <p className="u-sub pfy-dipnot">
               Hisse fiyatları borsadan yaklaşık 15 dakika gecikmeli gelir; seans kapanınca günün
-              kapanış fiyatıdır. Altın piyasa fiyatıdır (ons × dolar kuru): bankanın alış fiyatı
-              biraz daha düşüktür. Fon fiyatını TEFAS günde bir kez yayımlar; tarihi yanında yazılı.
+              kapanış fiyatıdır. Altın ve gümüş piyasa fiyatıdır (ons × dolar kuru): bankanın alış
+              fiyatı daha düşüktür, gümüşte fark altındakinden büyüktür. Fon fiyatını TEFAS günde bir kez yayımlar; tarihi yanında yazılı.
             </p>
           </section>
           {d.son_kayit && (
@@ -190,10 +197,10 @@ function Cevap({ d, hata, yukleniyor, onEkle }: {
     tonu = 'warn'
   } else if (!d) {
     baslik = 'Portföyün hesaplanıyor…'
-    aciklama = 'Hisse, altın ve fon fiyatları alınıyor; birkaç saniye sürebilir.'
+    aciklama = 'Hisse, maden ve fon fiyatları alınıyor; birkaç saniye sürebilir.'
   } else if (d.varliklar.length === 0) {
     baslik = 'Portföyün henüz boş'
-    aciklama = 'Elindeki hisseleri, gram altını ve fonları ekle: miktarını ve ortalama maliyetini yaz. '
+    aciklama = 'Elindeki hisseleri, gram altını, gümüşü ve fonları ekle: miktarını ve ortalama maliyetini yaz. '
       + 'Aurion her gün güncel değerini, günlük değişimini ve kâr/zararını gösterir.'
   } else {
     const t = d.toplam
@@ -303,12 +310,12 @@ function Tablo({ d, onDuzenle, onSil }: {
               </tr>,
               ...satirlar.map(s => {
                 const tarihYaz = s.fiyat_tarihi && (tur === 'FON' || s.fiyat_tarihi !== bugun)
-                const ad = tur === 'ALTIN' ? '24 ayar' : tur === 'HISSE' ? COMPANY_NAMES[s.kod] ?? '' : s.ad ?? ''
+                const ad = MADEN[tur]?.alt ?? (tur === 'HISSE' ? COMPANY_NAMES[s.kod] ?? '' : s.ad ?? '')
                 return (
                   <tr key={s.id}>
                     <td>
                       <div className="pfy-ad">
-                        <b>{tur === 'ALTIN' ? 'Gram altın' : s.kod}</b>
+                        <b>{madenMi(tur) ? turBilgi(tur).ad : s.kod}</b>
                         <span title={ad || undefined}>{ad}</span>
                       </div>
                     </td>
@@ -371,7 +378,7 @@ function VarlikFormu({ ilk, onKapat, onKaydedildi }: {
 }) {
   const duzenleme = !!ilk.id
   const [tur, setTur] = useState<Tur>(ilk.tur ?? 'HISSE')
-  const [kod, setKod] = useState(ilk.tur === 'ALTIN' ? '' : ilk.kod ?? '')
+  const [kod, setKod] = useState(ilk.tur && madenMi(ilk.tur) ? '' : ilk.kod ?? '')
   const [miktarS, setMiktarS] = useState(ilk.miktar != null ? miktarYaz(ilk.miktar) : '')
   const [maliyetTipi, setMaliyetTipi] = useState<'birim' | 'toplam'>('birim')
   const [maliyetS, setMaliyetS] = useState(
@@ -394,7 +401,7 @@ function VarlikFormu({ ilk, onKapat, onKaydedildi }: {
   }
 
   const eksik = useMemo(() => {
-    if (tur !== 'ALTIN' && !/^[A-Za-z0-9]{2,6}$/.test(kod.trim().replace(/\.IS$/i, ''))) return 'Kodu yaz (ör. ASELS, AFT).'
+    if (!madenMi(tur) && !/^[A-Za-z0-9]{2,6}$/.test(kod.trim().replace(/\.IS$/i, ''))) return 'Kodu yaz (ör. ASELS, AFT).'
     if (miktar == null || miktar <= 0) return `${b.miktarAd} sıfırdan büyük olmalı.`
     if (maliyet == null || maliyet <= 0) return 'Maliyeti yaz.'
     return null
@@ -408,7 +415,7 @@ function VarlikFormu({ ilk, onKapat, onKaydedildi }: {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          id: ilk.id, tur, kod: tur === 'ALTIN' ? 'GRAM' : kod.trim(), miktar,
+          id: ilk.id, tur, kod: madenMi(tur) ? 'GRAM' : kod.trim(), miktar,
           ...(maliyetTipi === 'birim' ? { birim_maliyet: maliyet } : { toplam_maliyet: maliyet }),
           not: notS,
         }),
@@ -435,20 +442,20 @@ function VarlikFormu({ ilk, onKapat, onKaydedildi }: {
           </div>
         </div>
 
-        {tur !== 'ALTIN' ? (
+        {!madenMi(tur) ? (
           <label className="pfy-alan">
             <span className="pfy-etiket">{tur === 'HISSE' ? 'Hisse kodu' : 'Fon kodu (TEFAS)'}</span>
             <input value={kod} onChange={e => setKod(e.target.value.toUpperCase())} autoFocus={!duzenleme}
               placeholder={tur === 'HISSE' ? 'ör. ASELS' : 'ör. AFT'} maxLength={9} />
           </label>
         ) : (
-          <p className="u-sub">24 ayar gram altın. Değeri piyasa fiyatından (ons × dolar kuru) hesaplanır.</p>
+          <p className="u-sub">{MADEN[tur]?.aciklama} Değeri piyasa fiyatından (ons × dolar kuru) hesaplanır.</p>
         )}
 
         <label className="pfy-alan">
           <span className="pfy-etiket">{b.miktarAd}</span>
           <input value={miktarS} onChange={e => setMiktarS(e.target.value)} inputMode="decimal"
-            placeholder={tur === 'ALTIN' ? 'ör. 12,5' : tur === 'FON' ? 'ör. 2.500' : 'ör. 100'} />
+            placeholder={tur === 'ALTIN' ? 'ör. 12,5' : tur === 'GUMUS' ? 'ör. 250' : tur === 'FON' ? 'ör. 2.500' : 'ör. 100'} />
           {miktar != null && <span className="pfy-onizleme">= {miktarYaz(miktar)} {b.birim}</span>}
         </label>
 
@@ -491,7 +498,7 @@ function VarlikFormu({ ilk, onKapat, onKaydedildi }: {
 function SilOnay({ s, onKapat, onSilindi }: { s: Satir; onKapat: () => void; onSilindi: () => void }) {
   const [hata, setHata] = useState<string | null>(null)
   const [bekle, setBekle] = useState(false)
-  const ad = s.tur === 'ALTIN' ? 'Gram altın' : s.kod
+  const ad = madenMi(s.tur) ? turBilgi(s.tur).ad : s.kod
   const sil = async () => {
     setBekle(true)
     try {

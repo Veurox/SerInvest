@@ -770,6 +770,7 @@
 .ui2 .pfy-serit span + span { margin-left: 2px; }
 .ui2 .pfy-serit__hisse { background: var(--u-accent); }
 .ui2 .pfy-serit__altin { background: #d4a72c; }
+.ui2 .pfy-serit__gumus { background: #9aa7b8; }
 .ui2 .pfy-serit__fon   { background: #4fb3a9; }
 .ui2 .pfy-dagilim {
   display: flex; flex-wrap: wrap; gap: 4px var(--u-s3);

@@ -36,10 +36,13 @@ def test_ekle_toplam_maliyetten_birim_hesaplar(kurulum):
     v = P.kaydet({"tur": "fon", "kod": " aft ", "miktar": 2000, "toplam_maliyet": 50_000})
     assert (v["tur"], v["kod"], v["birim_maliyet"], v["ad"]) == ("FON", "AFT", 25.0, "AFT AD")
     a = P.kaydet({"tur": "ALTIN", "kod": "her şey", "miktar": 12.5, "birim_maliyet": 3000})
-    assert a["kod"] == "GRAM"                      # altının kodu sabit
+    assert a["kod"] == "GRAM"                      # madenin kodu sabit
+    g = P.kaydet({"tur": "gumus", "miktar": 500, "toplam_maliyet": 30_000})
+    assert (g["tur"], g["kod"], g["birim_maliyet"]) == ("GUMUS", "GRAM", 60.0)
     h = P.kaydet({"tur": "HISSE", "kod": "asels.is", "miktar": 100, "birim_maliyet": 85.4})
     assert h["kod"] == "ASELS"
-    assert [x["kod"] for x in P.varliklar()] == ["AFT", "GRAM", "ASELS"]
+    assert [(x["tur"], x["kod"]) for x in P.varliklar()] == [
+        ("FON", "AFT"), ("ALTIN", "GRAM"), ("GUMUS", "GRAM"), ("HISSE", "ASELS")]
 
 
 @pytest.mark.parametrize("girdi, mesaj", [
@@ -65,6 +68,9 @@ def test_ayni_varlik_ikinci_kez_eklenmez(kurulum):
     P.kaydet({"tur": "ALTIN", "miktar": 10, "birim_maliyet": 3000})
     with pytest.raises(P.PortfoyHatasi, match="Gram altın zaten listede"):
         P.kaydet({"tur": "ALTIN", "miktar": 1, "birim_maliyet": 3000})
+    P.kaydet({"tur": "GUMUS", "miktar": 100, "birim_maliyet": 60})    # aynı kod, ayrı tür
+    with pytest.raises(P.PortfoyHatasi, match="Gram gümüş zaten listede"):
+        P.kaydet({"tur": "GUMUS", "miktar": 1, "birim_maliyet": 60})
 
 
 def test_guncelleme_tek_satiri_degistirir_eklendi_korunur(kurulum):
@@ -105,13 +111,17 @@ def test_iki_nokta_gune_kadar():
     assert P.iki_nokta(seri, "2026-12-01") is None
 
 
-def test_altin_ons_kur_ve_gram(monkeypatch):
+def test_maden_ons_kur_ve_gram(monkeypatch):
     seriler = {"GC=F": [("2026-12-11", 3100.0), ("2026-12-14", 3110.35)],
+               "SI=F": [("2026-12-11", 43.29), ("2026-12-14", 43.23)],
                "USDTRY=X": [("2026-12-11", 50.0), ("2026-12-14", 51.0)]}
     monkeypatch.setattr(P, "_gunluk_kapanislar", lambda s: seriler[s])
-    a = P.altin_fiyati()
+    a = P.maden_fiyati("ALTIN")
     assert a["fiyat"] == pytest.approx(3110.35 * 51.0 / 31.1035)
     assert a["onceki"] == pytest.approx(3100.0 * 50.0 / 31.1035)
+    g = P.maden_fiyati("GUMUS", "2026-12-11")
+    assert g["fiyat"] == pytest.approx(43.29 * 50.0 / 31.1035) and g["onceki"] is None
+    assert g["ad"] == "Gram gümüş"
 
 
 # ── değerleme ────────────────────────────────────────────────────────────────
@@ -119,7 +129,7 @@ def test_altin_ons_kur_ve_gram(monkeypatch):
 def _liste():
     return [
         {"id": "h", "tur": "HISSE", "kod": "ASELS", "miktar": 100, "birim_maliyet": 80.0},
-        {"id": "a", "tur": "ALTIN", "kod": "GRAM", "miktar": 10, "birim_maliyet": 3000.0, "ad": P.ALTIN_AD},
+        {"id": "a", "tur": "ALTIN", "kod": "GRAM", "miktar": 10, "birim_maliyet": 3000.0, "ad": "Gram altın (24 ayar)"},
         {"id": "f", "tur": "FON", "kod": "AFT", "miktar": 1000, "birim_maliyet": 2.0},
     ]
 
@@ -152,6 +162,19 @@ def test_fiyati_alinamayan_toplama_girmez_ve_soylenir():
     assert t["eksik"] == ["Gram altın"]
     assert t["gunluk"] == 200            # fonun önceki fiyatı yok: günlüğe katılmaz
     assert d["varliklar"][2]["gunluk"] is None
+
+
+def test_altin_ve_gumus_ayri_satir_ayri_fiyat():
+    liste = _liste() + [{"id": "g", "tur": "GUMUS", "kod": "GRAM", "miktar": 500, "birim_maliyet": 60.0}]
+    d = P.degerle(liste, {"HISSE:ASELS": _f(90.0, 88.0), "ALTIN:GRAM": _f(5000.0, 5100.0),
+                          "GUMUS:GRAM": _f(71.2, 70.0), "FON:AFT": None})
+    s = {x["tur"]: x for x in d["varliklar"]}
+    assert s["GUMUS"]["deger"] == 35_600 and s["GUMUS"]["gunluk"] == 600
+    assert s["ALTIN"]["deger"] == 50_000
+    assert [x["tur"] for x in d["dagilim"]] == ["HISSE", "ALTIN", "GUMUS", "FON"]
+    assert d["toplam"]["eksik"] == ["AFT"]
+    d2 = P.degerle(liste, {"GUMUS:GRAM": None})
+    assert "Gram gümüş" in d2["toplam"]["eksik"]
 
 
 def test_bos_portfoy():
