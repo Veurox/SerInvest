@@ -259,38 +259,9 @@ using (var scope = app.Services.CreateScope())
             ALTER TABLE ""OracleAnalyses""
                 ADD COLUMN IF NOT EXISTS ""RiskRewardRatio"" DOUBLE PRECISION;
 
-            -- ── Portföy Modülü (Faz 1 — 05/2026) ──────────────────────────────
-            CREATE TABLE IF NOT EXISTS ""PortfolioPositions"" (
-                ""Id""               UUID          NOT NULL DEFAULT gen_random_uuid() PRIMARY KEY,
-                ""Symbol""           VARCHAR(20)   NOT NULL,
-                ""BuyPrice""         NUMERIC(18,4) NOT NULL,
-                ""Quantity""         NUMERIC(18,4) NOT NULL,
-                ""BuyDate""          TIMESTAMPTZ   NOT NULL,
-                ""BuyCommission""    NUMERIC(18,4) NOT NULL DEFAULT 0,
-                ""Status""           VARCHAR(20)   NOT NULL DEFAULT 'OPEN',
-                ""ClosePrice""       NUMERIC(18,4),
-                ""CloseDate""        TIMESTAMPTZ,
-                ""CloseCommission""  NUMERIC(18,4),
-                ""CloseReason""      VARCHAR(40),
-                ""RealizedPnl""      NUMERIC(18,4),
-                ""Notes""            TEXT,
-                ""CreatedAt""        TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
-                ""UpdatedAt""        TIMESTAMPTZ   NOT NULL DEFAULT NOW()
-            );
-            CREATE INDEX IF NOT EXISTS idx_portfolio_symbol_status
-                ON ""PortfolioPositions"" (""Symbol"", ""Status"");
-
-            CREATE TABLE IF NOT EXISTS ""Dividends"" (
-                ""Id""             UUID          NOT NULL DEFAULT gen_random_uuid() PRIMARY KEY,
-                ""Symbol""         VARCHAR(20)   NOT NULL,
-                ""PaymentDate""    TIMESTAMPTZ   NOT NULL,
-                ""AmountPerShare"" NUMERIC(18,4) NOT NULL,
-                ""TotalAmount""    NUMERIC(18,4) NOT NULL,
-                ""Notes""          TEXT,
-                ""CreatedAt""      TIMESTAMPTZ   NOT NULL DEFAULT NOW()
-            );
-            CREATE INDEX IF NOT EXISTS idx_dividend_symbol_date
-                ON ""Dividends"" (""Symbol"", ""PaymentDate"");
+            -- Eski Portföy modülünün tabloları (PortfolioPositions, Dividends)
+            -- 14.12.2026'dan beri oluşturulmuyor: modül oracle'a taşındı
+            -- (portfoyum.py). Var olan boş tablolar silinmedi.
         ";
         await cmd.ExecuteNonQueryAsync();
     }

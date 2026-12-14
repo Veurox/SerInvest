@@ -735,3 +735,77 @@
 }
 .ui2 .ho-dosya span { color: var(--u-text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ui2 .ho-sinama { margin-top: var(--u-s2); }
+
+/* ── Portföyüm (14.12.2026) ─────────────────────────────────────────────── */
+.ui2.pfy { display: flex; flex-direction: column; gap: var(--u-s5); }
+.ui2 .pfy-tablo { overflow-x: auto; }
+.ui2 .pfy-tablo .dt { width: 100%; border-collapse: collapse; }
+.ui2 .pfy-tablo .sag { text-align: right; white-space: nowrap; }
+.ui2 .pfy-tablo tbody td { vertical-align: top; }
+.ui2 .pfy-grup td {
+  background: var(--u-panel-2); color: var(--u-text);
+  font-weight: var(--u-w-bold); font-size: var(--u-t-small);
+}
+.ui2 .dt tbody tr.pfy-grup:hover td { background: var(--u-panel-2); }
+.ui2 .pfy-ad { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.ui2 .pfy-ad b { color: var(--u-text); }
+.ui2 .pfy-ad span {
+  font-size: var(--u-t-small); color: var(--u-text-3);
+  max-width: 340px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.ui2 .pfy-birim, .ui2 .pfy-tarih, .ui2 .pfy-oran { font-size: var(--u-t-small); color: var(--u-text-3); }
+.ui2 .pfy-tarih { color: var(--u-warn); }
+.ui2 .u-up .pfy-oran, .ui2 .u-down .pfy-oran { color: inherit; opacity: .8; }
+.ui2 .pfy-eylem { white-space: nowrap; }
+.ui2 .pfy-eylem .b-link { padding: 0 6px; }
+.ui2 .pfy-sil { color: var(--u-text-3); }
+.ui2 .pfy-sil:hover { color: var(--u-down); }
+.ui2 .pfy-dipnot { margin: var(--u-s2) 0 0; }
+.ui2 .pfy-kayit { margin: 0; font-size: var(--u-t-lead); color: var(--u-text); line-height: var(--u-lh-snug); }
+
+.ui2 .pfy-serit {
+  display: flex; height: 10px; border-radius: var(--u-r-full); overflow: hidden;
+  background: var(--u-panel-2); margin: 6px 0 2px;
+}
+.ui2 .pfy-serit span + span { margin-left: 2px; }
+.ui2 .pfy-serit__hisse { background: var(--u-accent); }
+.ui2 .pfy-serit__altin { background: #d4a72c; }
+.ui2 .pfy-serit__fon   { background: #4fb3a9; }
+.ui2 .pfy-dagilim {
+  display: flex; flex-wrap: wrap; gap: 4px var(--u-s3);
+  font-size: var(--u-t-small); color: var(--u-text-2);
+}
+.ui2 .pfy-dagilim span { display: inline-flex; align-items: center; gap: 5px; }
+.ui2 .pfy-nokta { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+
+.ui2 .pfy-perde {
+  position: fixed; inset: 0; z-index: 1000;
+  background: rgba(4, 10, 24, .62);
+  display: flex; align-items: center; justify-content: center; padding: var(--u-s4);
+}
+.ui2 .pfy-pencere {
+  width: 100%; max-width: 480px; max-height: 90vh; overflow-y: auto;
+  background: var(--u-panel); border: 1px solid var(--u-line-strong);
+  border-radius: var(--u-r-lg); padding: var(--u-s5);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, .35);
+}
+.ui2 .pfy-pencere__bas {
+  display: flex; justify-content: space-between; align-items: center;
+  margin-bottom: var(--u-s4);
+}
+.ui2 .pfy-pencere__bas h3 { margin: 0; font-size: var(--u-t-lead); font-weight: var(--u-w-black); color: var(--u-text); }
+.ui2 .pfy-form { display: flex; flex-direction: column; gap: var(--u-s4); }
+.ui2 .pfy-alan { display: flex; flex-direction: column; gap: 6px; }
+.ui2 .pfy-etiket { font-size: var(--u-t-small); font-weight: var(--u-w-bold); color: var(--u-text-3); }
+.ui2 .pfy-form input { font-size: var(--u-t-body); padding: 8px 10px; }
+.ui2 .pfy-secim { display: flex; flex-wrap: wrap; gap: 4px; }
+.ui2 .pfy-secim .u-seg { font-size: var(--u-t-small); letter-spacing: 0; padding: 5px 10px; }
+.ui2 .pfy-secim .u-seg:disabled { opacity: .35; cursor: not-allowed; }
+.ui2 .pfy-onizleme { font-size: var(--u-t-small); color: var(--u-text-3); font-variant-numeric: tabular-nums; }
+.ui2 .pfy-hata {
+  margin: 0; padding: 8px 10px; border-radius: var(--u-r-md);
+  background: var(--u-panel-2); border-left: 3px solid var(--u-down);
+  color: var(--u-text); font-size: var(--u-t-small);
+}
+.ui2 .pfy-form__alt { display: flex; justify-content: flex-end; gap: var(--u-s2); margin-top: var(--u-s2); }
+.ui2 .pfy-sil-btn { background: var(--u-down); border-color: var(--u-down); color: #fff; }

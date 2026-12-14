@@ -233,6 +233,79 @@ def cek_ve_yaz(bas: datetime.date, bit: datetime.date,
     return sonuc
 
 
+# ── Portföy fonları (14.12.2026) ─────────────────────────────────────────────
+# Kullanıcının GERÇEK portföyündeki fonlar oracle'dan bildirilir; her biri
+# gerekirse KODUYLA tazelenir (tefas_api.kod_cek — tek istek). İzlenen dört
+# kategorinin dışındaki bir fon da böylece fiyat alır; bütün fonları çekmeye
+# gerek kalmaz.
+#
+# Saha bulgusu (14.12.2026 16:00): TEFAS bugünün TARİHLİ fiyatını gün içinde
+# veriyordu (AAV 14.12 fiyatı 16:00'da vardı). Akşam çekimi (CEKIM_SAATI)
+# Tarama için yeterli ama portföy 18:40'ta "en son yayımlanan" fiyatı ister —
+# bu yüzden portföy fonları akşamı beklemeden tazelenir.
+PORTFOY_DOSYA = VERI_DIZINI / "portfoy_fonlari.json"
+PORTFOY_TAZELEME_DK = int(os.getenv("TEFAS_PORTFOY_TAZELEME_DK", "30"))
+PORTFOY_GERIYE_GUN = 15          # tazelemede sorulan aralık (tatil + hafta sonu payı)
+_SON_TAZELEME: dict[str, float] = {}
+_PORTFOY_KILIT = threading.Lock()
+
+
+def portfoy_fonlari() -> list[str]:
+    try:
+        return list(json.loads(PORTFOY_DOSYA.read_text(encoding="utf-8")).get("kodlar", []))
+    except Exception:
+        return []
+
+
+def fon_tazele(kod: str, simdi_sn: float | None = None) -> dict:
+    """
+    Tek fonu gerekirse koduyla çeker. Döner: {bulundu, tazelendi, son_gun, ...}.
+
+    Gerekmez: depoda bugünün fiyatı varsa ya da son deneme TAZELEME_DK'dan
+    yeniyse (sayfa her açıldığında TEFAS'a gitmemek için). Soğuma sürüyorsa
+    hiç istek atılmaz.
+    """
+    kod = kod.strip().upper()
+    simdi_sn = time.time() if simdi_sn is None else simdi_sn
+    bugun = _bugun()
+    bas = bugun - datetime.timedelta(days=PORTFOY_GERIYE_GUN)
+    eldeki = DEPO.oku(bas=bas.isoformat(), bit=bugun.isoformat(), kod=kod)
+    son_gun = eldeki[-1]["event_ts"] if eldeki else None
+    durum = {"kod": kod, "bulundu": bool(eldeki), "tazelendi": False, "son_gun": son_gun}
+    # Hafta sonu fiyat yayımlanmaz: hedef en son hafta içi gün.
+    hedef = bugun - datetime.timedelta(days=max(0, bugun.weekday() - 4))
+    if son_gun and son_gun >= hedef.isoformat():
+        return durum
+    if simdi_sn - _SON_TAZELEME.get(kod, 0.0) < PORTFOY_TAZELEME_DK * 60:
+        return durum
+    if soguma_kalan():
+        durum["soguma"] = True
+        return durum
+    _SON_TAZELEME[kod] = simdi_sn
+    once = tefas_api.OLAY["hiz_siniri"]
+    try:
+        kayitlar = tefas_api.kod_cek(kod, bas, bugun)
+    except tefas_api.TefasHata as e:
+        if tefas_api.OLAY["hiz_siniri"] > once:
+            soguma_baslat()
+        durum["hata"] = str(e)
+        return durum
+    # Kategori: depoda bu fonun satırı varsa ondan (Tarama aynı grupta görsün);
+    # yoksa "EK" — izlenen kategorilerin dışında, Tarama'ya girmez.
+    kk = eldeki[-1].get("kategori_kod", "") if eldeki else "EK"
+    ka = eldeki[-1].get("kategori", "") if eldeki else "Portföy fonu"
+    for k in kayitlar:
+        k["kategori_kod"], k["kategori"] = kk, ka
+    sayac = DEPO.yaz(kayitlar, ingest_ts=simdi())
+    if sayac["yeni"] or sayac["duzeltme"]:
+        onbellek_temizle()
+    durum.update({"bulundu": bool(kayitlar or eldeki), "tazelendi": True,
+                  "son_gun": max([k["tarih"] for k in kayitlar] + ([son_gun] if son_gun else []), default=None),
+                  "yeni": sayac["yeni"]})
+    print(f"[tefas] portföy fonu {kod}: {len(kayitlar)} kayıt, yeni {sayac['yeni']}")
+    return durum
+
+
 def _ay_araliklari(ay_sayisi: int) -> list[tuple[datetime.date, datetime.date]]:
     """Geriye dönük doldurmayı aylık dilimlere böler (tek dev sorgu yerine)."""
     bugun = _bugun()
@@ -474,6 +547,34 @@ def fon(kod: str):
     })
 
 
+@app.route("/portfoy-fonlari", methods=["POST"])
+def portfoy_fonlari_bildir():
+    """
+    Oracle portföydeki fon kodlarını bildirir: {"kodlar": [...]}. Liste
+    kaydedilir; her fon gerekirse koduyla tazelenir. Döner: kod → durum
+    (bulundu=False → TEFAS'ta böyle bir fon yok).
+    """
+    govde = request.get_json(silent=True) or {}
+    kodlar = []
+    for k in govde.get("kodlar") or []:
+        k = str(k).strip().upper()
+        if k and k.isalnum() and len(k) <= 6 and k not in kodlar:
+            kodlar.append(k)
+    sonuc = {}
+    with _PORTFOY_KILIT:
+        try:
+            PORTFOY_DOSYA.write_text(json.dumps({"kodlar": kodlar}, ensure_ascii=False),
+                                     encoding="utf-8")
+        except Exception as e:
+            print(f"[tefas] portföy fon listesi yazılamadı: {e}")
+        for i, kod in enumerate(kodlar):
+            sonuc[kod] = fon_tazele(kod)
+            # Kibarlık: art arda gerçek istekler arasında bekle.
+            if sonuc[kod]["tazelendi"] and i < len(kodlar) - 1:
+                time.sleep(tefas_api.BEKLEME_SN)
+    return jsonify({"fonlar": sonuc})
+
+
 @app.route("/tarama")
 def tarama():
     """
@@ -504,6 +605,9 @@ def tarama():
     t0 = time.time()
     bas = referans - datetime.timedelta(days=TARAMA_PENCERE_GUN)
     satirlar = DEPO.oku(bas=bas.isoformat(), bit=gun, as_of=as_of)
+    # Yalnız izlenen kategoriler: portföy için koduyla çekilen kategori dışı
+    # fonlar ("EK") akran karşılaştırmasına girmez.
+    satirlar = [s for s in satirlar if s.get("kategori_kod") in KATEGORILER]
     sonuc = tefas_metrik.tarama(satirlar, referans)
     sonuc["okunan_satir"] = len(satirlar)
     sonuc["sn"] = round(time.time() - t0, 2)

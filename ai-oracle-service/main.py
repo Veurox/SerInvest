@@ -128,6 +128,13 @@ def main():
     import haftalik_ozet
     _safe(haftalik_ozet.disk_kaydet, "boot disk ölçümü")
 
+    # 1e. Portföyüm günlük kaydı (14.12.2026). Makine 18:40'ta kapalıydıysa son
+    #     kapanmış işlem gününün kaydı açılışta (bugünkü miktarlarla) alınır.
+    #     Ağa çıkar (yfinance + TEFAS); zamanlayıcıyı bekletmesin diye arka planda.
+    import portfoyum
+    threading.Thread(target=lambda: _safe(portfoyum.gunluk_kayit, "boot portföy kaydı"),
+                     daemon=True).start()
+
     # 2. Periyodik analiz döngüsü — her CYCLE_MIN dakikada bir
     schedule.every(CYCLE_MIN).minutes.do(ml_live.run_ml_cycle, model_holder=model_holder)
 
@@ -153,6 +160,11 @@ def main():
     # 4d. Disk ölçümü — günde bir kayıt (haftalık özetin büyüme hesabı için).
     for saat in ("12:00", "19:30"):
         schedule.every().day.at(saat).do(lambda: _safe(haftalik_ozet.disk_kaydet, "disk ölçümü"))
+
+    # Portföyüm: kapanıştan sonra (bar 18:30'da kesinleşiyor; arife 13:30).
+    # 13:40 normal günde dünün eksik kaydını da tamamlar; işlev günde bir kayıt alır.
+    for saat in ("13:40", "18:40"):
+        schedule.every().day.at(saat).do(lambda: _safe(portfoyum.gunluk_kayit, "portföy kaydı"))
 
     # 5. KORUMALI öğrenme — haftada bir şampiyon-rakip. Körü körüne retrain YOK:
     #    rakip yalnız bağımsız pencerede şampiyonu net geçerse terfi eder.

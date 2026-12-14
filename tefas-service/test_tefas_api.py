@@ -240,3 +240,29 @@ def test_kibarlik_beklemesi_yeterince_uzun():
     açık bir devlet servisi yorulur.
     """
     assert T.BEKLEME_SN >= 4.0
+
+
+# ── tek fon (Portföyüm, 14.12.2026) ──────────────────────────────────────────
+
+def test_kod_cek_yalniz_istenen_fonu_dondurur():
+    o = SahteOturum([SahteCevap({"errorMessage": None, "toplamSayi": 3, "resultList": [
+        _kayit("TP2", "2026-09-03", 1.5), _kayit("TP2", "2026-09-04", 1.6),
+        _kayit("TPX", "2026-09-04", 9.9)]})])
+    sonuc = T.kod_cek(" tp2 ", BAS, BIT, oturum=o)
+    assert [(k["kod"], k["tarih"]) for k in sonuc] == [("TP2", "2026-09-03"), ("TP2", "2026-09-04")]
+    # Kategori bilinmeden sorulur: fonKodu dolu, sfonTurKod boş.
+    assert o.istekler[0]["fonKodu"] == "TP2"
+    assert o.istekler[0]["sfonTurKod"] is None
+    assert sonuc[0]["kategori_kod"] == ""
+
+
+def test_kod_cek_bos_aralik_hata_degil():
+    o = SahteOturum([SahteCevap({"errorMessage": "Index 0 out of bounds for length 0",
+                                 "resultList": None})])
+    assert T.kod_cek("YOK", BAS, BIT, oturum=o) == []
+
+
+def test_kod_cek_gercek_hata_yutulmaz():
+    o = SahteOturum([SahteCevap({"errorMessage": "Beklenmeyen hata", "resultList": []})])
+    with pytest.raises(T.TefasHata):
+        T.kod_cek("TP2", BAS, BIT, oturum=o)

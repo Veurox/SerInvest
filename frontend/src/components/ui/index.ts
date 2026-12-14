@@ -1,10 +1,9 @@
-// Tek import noktası — `import { Button, KPI, PageHeader } from './components/ui'`
+// Tek import noktası — `import { KPI, PageHeader } from './components/ui'`
 //
 // 08/2026 temizliği: Badge, Card/CardHeader, Input/Select, CountUp ve InfoTip
 // hiçbir yerde kullanılmıyordu (329 satır) — silindi. Barrel yalnızca gerçekten
 // kullanılan bileşenleri yayınlar; kullanılmayanı burada tutmak "var ama yok"
 // izlenimi yaratıyordu.
-export { Button } from './Button'
 export { KPI } from './KPI'
 export { PageHeader } from './PageHeader'
 export { Icon } from './Icon'

@@ -21,7 +21,7 @@ import ModelPage from './pages/ModelPage'
 import ScreenerPage from './pages/ScreenerPage'
 import ModelPortfolioPage from './pages/ModelPortfolioPage'
 import NewsPage from './pages/NewsPage'
-import { PortfolioTab } from './tabs/PortfolioTab'
+import PortfoyumPage from './pages/PortfoyumPage'
 import { HistoryTab } from './tabs/HistoryTab'
 
 // Monitöre göre ölçek — ilk çizimden önce, sayfa bir an küçük görünüp
@@ -60,7 +60,7 @@ createRoot(document.getElementById('root')!).render(
             <Route path="oracle"        element={<Navigate to="/tarayici" replace />} />
             <Route path="dip-radar"     element={<Navigate to="/tarayici?g=dip" replace />} />
             <Route path="fundamental"   element={<Navigate to="/tarayici?g=temel" replace />} />
-            <Route path="portfolio"     element={<PortfolioTab />} />
+            <Route path="portfolio"     element={<PortfoyumPage />} />
             <Route path="history"       element={<HistoryTab />} />
             <Route path="news"          element={<NewsPage />} />
             {/* Model = eski ML Ops + Yönetim (07/2026 sadeleştirme). */}

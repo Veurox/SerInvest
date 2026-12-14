@@ -236,6 +236,49 @@ def kategori_cek(kategori_kod: str, bas: datetime.date, bit: datetime.date,
     return toplandi
 
 
+def kod_cek(kod: str, bas: datetime.date, bit: datetime.date,
+            oturum: requests.Session | None = None) -> list[dict]:
+    """
+    TEK fonu koduyla getirir — kategori bilinmeden (14.12.2026, Portföyüm).
+
+    Kullanıcının portföyündeki fon izlenen dört kategorinin dışında olabilir
+    (borçlanma araçları, katılım, fon sepeti…). Bütün fonları çekmek yerine
+    yalnız o fonu sormak: tek istek. Saha denemesi (14.12.2026): `fonKodu`
+    dolu, `sfonTurKod` boş gövde AAV'nin 6 gününü döndürdü.
+
+    Kategori bilinmediği için `kategori_kod` boş döner; çağıran depodaki
+    bilgiyle doldurur. Kayıt yoksa boş liste (fon yok ya da aralık boş).
+    """
+    kod = kod.strip().upper()
+    s = oturum or _oturum()
+    govde = {
+        "fonTipi": "YAT", "fonKodu": kod, "aramaMetni": None,
+        "fonTurKod": None, "fonGrubu": None, "sfonTurKod": None,
+        "basTarih": _gun(bas), "bitTarih": _gun(bit),
+        # Tek fon, birkaç haftalık aralık: tek sayfa yeter.
+        "basSira": 1, "bitSira": 100,
+        "fonTurAciklama": None, "dil": "TR", "kurucuKod": None,
+    }
+    r = _istek_geri_cekilmeli(s, govde, kod)
+    try:
+        j = r.json()
+    except Exception as e:
+        raise TefasHata(f"{kod}: JSON çözülemedi — {e}") from e
+    hata = j.get("errorMessage")
+    liste = j.get("resultList") or []
+    if hata:
+        if "out of bounds" in str(hata).lower() and not liste:
+            return []
+        raise TefasHata(f"{kod}: {hata}")
+    cikti = []
+    for ham in liste:
+        n = normalize(ham, "")
+        # Arama metni gibi davranırsa başka fonlar da gelebilir — yalnız istenen.
+        if n and n["kod"] == kod:
+            cikti.append(n)
+    return cikti
+
+
 def kategoriler_cek(bas: datetime.date, bit: datetime.date,
                     kodlar: list[str] | None = None) -> tuple[list[dict], list[str]]:
     """

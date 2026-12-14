@@ -778,6 +778,59 @@ def _admin_make_app():
         except Exception as e:
             return jsonify({"error": str(e)}), 500
 
+    # ── Portföyüm (14.12.2026) — kullanıcının GERÇEK varlıkları ──────────────
+    # Yazma işlemleri POST: core-api vekili yalnız GET/POST iletiyor.
+    @app.get("/admin/portfoyum")
+    def admin_portfoyum():
+        """Varlıklar + şu anki değer, günlük değişim, kâr/zarar + son günlük kayıt."""
+        import portfoyum
+        try:
+            return jsonify(portfoyum.durum())
+        except Exception as e:
+            return jsonify({"error": str(e)}), 500
+
+    @app.post("/admin/portfoyum/kaydet")
+    def admin_portfoyum_kaydet():
+        """Ekle (id yok) ya da güncelle (id var). Doğrulama hatası → 400, düz metin."""
+        import portfoyum
+        try:
+            v = portfoyum.kaydet(request.get_json(silent=True) or {})
+            return jsonify({"ok": True, "varlik": v})
+        except portfoyum.PortfoyHatasi as e:
+            return jsonify({"error": str(e)}), 400
+        except Exception as e:
+            return jsonify({"error": f"kaydedilemedi: {e}"}), 500
+
+    @app.post("/admin/portfoyum/sil")
+    def admin_portfoyum_sil():
+        import portfoyum
+        vid = str((request.get_json(silent=True) or {}).get("id") or "")
+        try:
+            portfoyum.sil(vid)
+            return jsonify({"ok": True})
+        except portfoyum.PortfoyHatasi as e:
+            return jsonify({"error": str(e)}), 400
+
+    @app.get("/admin/portfoyum/gecmis")
+    def admin_portfoyum_gecmis():
+        """Günlük kayıtların toplamları (grafik/akşam özeti için)."""
+        import portfoyum
+        return jsonify({"kayitlar": [
+            {"gun": k["gun"], "sonradan": k.get("sonradan", False), **k["toplam"]}
+            for k in portfoyum.kayitlar()]})
+
+    @app.get("/admin/portfoyum/ozet")
+    def admin_portfoyum_ozet():
+        """Bir günün kaydı + düz metin özeti (?gun=YYYY-MM-DD, yoksa son kayıt).
+        Akşam bildirimi bu metni kullanacak."""
+        import portfoyum
+        hepsi = portfoyum.kayitlar()
+        gun = (request.args.get("gun") or "").strip()
+        k = next((x for x in reversed(hepsi) if x["gun"] == gun), None) if gun else (hepsi or [None])[-1]
+        if k is None:
+            return jsonify({"error": "bu gün için portföy kaydı yok"}), 404
+        return jsonify({"kayit": k, "metin": portfoyum.ozet_metni(k)})
+
     # ── GET /admin/config ─────────────────────────────────────────────────────
     @app.get("/admin/config")
     def admin_config():

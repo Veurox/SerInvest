@@ -33,7 +33,6 @@ import { Gauge, DotStrip, BarWithRef, PriceBarriers } from '../components/viz'
 import { TerimTip, Icon } from '../components/ui'
 import { AlKarsilastirma, type GetiriKarsilastirma } from '../components/finance/AlKarsilastirma'
 import { useEvidence } from '../components/finance/useEvidence'
-import type { PortfolioSummary } from '../lib/types'
 
 // ── Arka uç şekilleri ────────────────────────────────────────────────────────
 interface AdminStatus {
@@ -81,7 +80,11 @@ export default function TodayPage() {
   const [dr, setDr] = useState<DriftResp | null>(null)
   const [paper, setPaper] = useState<PaperSummary | null>(null)
   const [yorum, setYorum] = useState<Commentary | null>(null)
-  const [benim, setBenim] = useState<PortfolioSummary | null>(null)
+  // Portföyüm (14.12.2026): kullanıcının gerçek varlıkları, oracle'da değerlenir.
+  const [benim, setBenim] = useState<{
+    varliklar: unknown[]
+    toplam: { deger: number; gunluk: number | null; gunluk_oran: number | null; kz: number | null; kz_oran: number | null }
+  } | null>(null)
   const [tanitim, setTanitim] = useState(() => localStorage.getItem(TANITIM_ANAHTAR) !== '1')
 
   useEffect(() => {
@@ -89,8 +92,8 @@ export default function TodayPage() {
     const al = () => {
       fetch(`${API}/signals/aggregate?hours=48`).then(r => r.ok ? r.json() : null)
         .then(d => { if (!dur && d) setAgg(d) }).catch(() => {})
-      fetch(`${API}/portfolio/summary`).then(r => r.ok ? r.json() : null)
-        .then(d => { if (!dur && d) setBenim(d) }).catch(() => {})
+      adminFetch(`${ADMIN}/portfoyum`).then(r => r.ok ? r.json() : null)
+        .then(d => { if (!dur && d?.toplam) setBenim(d) }).catch(() => {})
       adminFetch(`${ADMIN}/status`).then(r => r.ok ? r.json() : null)
         .then(d => { if (!dur && d) setSt(d) }).catch(() => {})
       adminFetch(`${ADMIN}/prediction-log?limit=50`).then(r => r.ok ? r.json() : null)
@@ -311,14 +314,19 @@ export default function TodayPage() {
         {/* Kullanıcının kendi portföyü */}
         <button className="b-kart b-kart--tik" onClick={() => navigate('/portfolio')}>
           <span className="b-kart__etiket">Portföyüm</span>
-          {benim && benim.openPositionCount > 0 ? (
+          {benim && benim.varliklar.length > 0 ? (
             <>
-              <span className={`b-kart__deger u-num ${benim.unrealizedPnl >= 0 ? 'u-up' : 'u-down'}`}>
-                {oranYuzde(benim.unrealizedPnlPct, 1, true)}
+              <span className={`b-kart__deger u-num ${benim.toplam.gunluk == null ? '' : benim.toplam.gunluk >= 0 ? 'u-up' : 'u-down'}`}>
+                {benim.toplam.gunluk_oran == null ? `${fmt(benim.toplam.deger, 0)} ₺` : `Bugün ${oranYuzde(benim.toplam.gunluk_oran, 2, true)}`}
               </span>
               <span className="u-sub">
-                <b className="u-num">{benim.openPositionCount}</b> açık pozisyon · güncel değer{' '}
-                <b className="u-num">{fmt(benim.totalCurrent, 0)} ₺</b>
+                Değeri <b className="u-num">{fmt(benim.toplam.deger, 0)} ₺</b>
+                {benim.toplam.kz != null && <>
+                  {' '}· başından beri{' '}
+                  <b className={`u-num ${benim.toplam.kz >= 0 ? 'u-up' : 'u-down'}`}>
+                    {oranYuzde(benim.toplam.kz_oran, 1, true)}
+                  </b>
+                </>}
               </span>
               <span className="b-kart__git">Portföye git →</span>
             </>
@@ -326,10 +334,10 @@ export default function TodayPage() {
             <>
               <span className="b-kart__deger" style={{ color: 'var(--u-text-3)' }}>Henüz boş</span>
               <span className="u-sub">
-                Elindeki hisseleri ekle; kâr/zararını ve modelin onlar hakkında ne
-                dediğini burada gör.
+                Hisselerini, gram altınını ve fonlarını ekle; değerini, günlük
+                değişimini ve kâr/zararını burada gör.
               </span>
-              <span className="b-kart__git">Hisse ekle →</span>
+              <span className="b-kart__git">Varlık ekle →</span>
             </>
           )}
         </button>

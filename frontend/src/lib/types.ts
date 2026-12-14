@@ -60,23 +60,6 @@ export interface FundamentalData {
   updatedAt: string
 }
 
-// ── Portföy Özeti (/api/portfolio/summary) ──────────────────────────────────
-export interface AllocationSlice { symbol: string; value: number; weight: number }
-export interface SectorSlice { sector: string; value: number; weight: number }
-export interface PortfolioWarning { type: string; severity: string; message: string }
-export interface PortfolioSummary {
-  totalCost: number; totalCurrent: number
-  unrealizedPnl: number; unrealizedPnlPct: number
-  realizedPnl: number; totalDividends: number
-  allTimePnl: number; allTimePnlPct: number; historicalCostBasis: number
-  openPositionCount: number; closedPositionCount: number
-  bestPosition: { symbol: string; pnl: number; pnlPct: number } | null
-  worstPosition: { symbol: string; pnl: number; pnlPct: number } | null
-  allocation: AllocationSlice[]
-  sectorAllocation: SectorSlice[]
-  warnings: PortfolioWarning[]
-}
-
 // ── Admin / MLOps ────────────────────────────────────────────────────────────
 export interface PredRow {
   timestamp: string; symbol: string; predicted: string; confidence: number
