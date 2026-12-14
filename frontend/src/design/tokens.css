@@ -200,10 +200,15 @@
   color: var(--u-text-3);
 }
 
-.ui2 .u-up   { color: var(--u-up); }
-.ui2 .u-down { color: var(--u-down); }
-.ui2 .u-warn { color: var(--u-warn); }
-.ui2 .u-flat { color: var(--u-flat); }
+/* Yön renkleri bileşenin kendi yazı renginden ÜSTÜN (14.12.2026).
+   Önce tek sınıftı (.ui2 .u-up) ve iki yerde hiç görünmüyordu: `.b-kart__deger`
+   rengini dosyada sonra tanımlıyor, tablo hücresi (.dt tbody td) daha özgül.
+   Bugün ve Portföy kartlarındaki kâr/zarar ile portföy tablosu bu yüzden
+   siyah-griydi. Sınıf iki kez yazılarak özgüllük (0,3,0) yapıldı. */
+.ui2 .u-up.u-up     { color: var(--u-up); }
+.ui2 .u-down.u-down { color: var(--u-down); }
+.ui2 .u-warn.u-warn { color: var(--u-warn); }
+.ui2 .u-flat.u-flat { color: var(--u-flat); }
 
 /* ── Bant düzeni (Yapı 2) ────────────────────────────────────────────────
    Sayfa üç yatay banda bölünür ve her bandın başlığı bir SORUDUR:
@@ -739,7 +744,9 @@
 /* ── Portföyüm (14.12.2026) ─────────────────────────────────────────────── */
 .ui2.pfy { display: flex; flex-direction: column; gap: var(--u-s5); }
 .ui2 .pfy-tablo { overflow-x: auto; }
-.ui2 .pfy-tablo .dt { width: 100%; border-collapse: collapse; }
+.ui2 .pfy-tablo .dt { width: 100%; border-collapse: collapse; font-size: var(--u-t-body); }
+/* Para sütunları: kâr/zarar ve günlük değişim kalın — göz önce buraya gider. */
+.ui2 .pfy-tablo td.u-up, .ui2 .pfy-tablo td.u-down { font-weight: var(--u-w-bold); }
 .ui2 .pfy-tablo .sag { text-align: right; white-space: nowrap; }
 .ui2 .pfy-tablo tbody td { vertical-align: top; }
 .ui2 .pfy-grup td {
@@ -755,7 +762,7 @@
 }
 .ui2 .pfy-birim, .ui2 .pfy-tarih, .ui2 .pfy-oran { font-size: var(--u-t-small); color: var(--u-text-3); }
 .ui2 .pfy-tarih { color: var(--u-warn); }
-.ui2 .u-up .pfy-oran, .ui2 .u-down .pfy-oran { color: inherit; opacity: .8; }
+.ui2 .u-up .pfy-oran, .ui2 .u-down .pfy-oran { color: inherit; font-weight: var(--u-w-med); }
 .ui2 .pfy-eylem { white-space: nowrap; }
 .ui2 .pfy-eylem .b-link { padding: 0 6px; }
 .ui2 .pfy-sil { color: var(--u-text-3); }

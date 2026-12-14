@@ -246,14 +246,18 @@ function Kartlar({ d }: { d: Durum }) {
         <span className="b-kart__etiket">Bugün</span>
         <span className={`b-kart__deger u-num ${ton(t.gunluk)}`}>{tl(t.gunluk, 0, true)}</span>
         <span className="u-sub">
-          {t.gunluk_oran == null ? 'Önceki fiyat yok' : `${oranYuzde(t.gunluk_oran, 2, true)} bir önceki kapanışa göre`}
+          {t.gunluk_oran == null ? 'Önceki fiyat yok' : <>
+            <b className={`u-num ${ton(t.gunluk)}`}>{oranYuzde(t.gunluk_oran, 2, true)}</b> bir önceki kapanışa göre
+          </>}
           {fonT.length > 0 && <> · fonlar {fonT.map(kisaTarih).join(' / ')} fiyatıyla</>}
         </span>
       </div>
       <div className="b-kart">
         <span className="b-kart__etiket">Toplam kâr/zarar</span>
         <span className={`b-kart__deger u-num ${ton(t.kz)}`}>{tl(t.kz, 0, true)}</span>
-        <span className="u-sub">{oranYuzde(t.kz_oran, 1, true)} ortalama maliyetine göre</span>
+        <span className="u-sub">
+          <b className={`u-num ${ton(t.kz)}`}>{oranYuzde(t.kz_oran, 1, true)}</b> ortalama maliyetine göre
+        </span>
       </div>
       <div className="b-kart">
         <span className="b-kart__etiket">Dağılım</span>
