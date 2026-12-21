@@ -66,7 +66,7 @@ function NewsCard({ item }: { item: NewsSignal }) {
             <span style={{ color: d.renk, fontWeight: 'var(--u-w-bold)' }}>
               {d.isaret} {d.ad}
             </span>
-            <span>{item.entity}</span>
+            <span>{item.entity === 'GLOBAL' ? 'genel' : item.entity}</span>
             <span style={{ color: 'var(--u-text-4)' }}>{item.source}</span>
             {item.isGeopolitical && (
               <span style={{ color: 'var(--u-warn)' }}>jeopolitik</span>
@@ -111,7 +111,7 @@ export function NewsFeed({ news }: { news: NewsSignal[] }) {
 
   const sayilar = useMemo(() => {
     const s: Record<HaberKategori, number> = {
-      'TÜM': news.length, 'BIST': 0, 'EMTİA': 0, 'KÜRESEL': 0, 'MAKRO': 0,
+      'TÜM': news.length, 'BIST': 0, 'EMTİA': 0, 'KÜRESEL': 0, 'MAKRO': 0, 'GENEL': 0,
     }
     for (const n of news) s[haberKategorisi(n)]++
     return s
@@ -156,8 +156,8 @@ export function NewsFeed({ news }: { news: NewsSignal[] }) {
         <span style={{ width: 1, height: 16, background: 'var(--u-line)' }} />
 
         <div style={{ display: 'flex', gap: 2, flexWrap: 'wrap' }}>
-          {[['TÜM', 'Hepsi'], ['BULLISH', '▲ Yükseliş'],
-            ['NEUTRAL', '● Nötr'], ['BEARISH', '▼ Düşüş']].map(([k, ad]) => (
+          {[['TÜM', 'Hepsi'], ['BULLISH', '▲ Olumlu'],
+            ['NEUTRAL', '● Nötr'], ['BEARISH', '▼ Olumsuz']].map(([k, ad]) => (
             <button key={k} className="u-seg" aria-pressed={duyarlilik === k}
                     onClick={() => { setDuyarlilik(k); setLimit(SAYFA) }}>
               {ad}

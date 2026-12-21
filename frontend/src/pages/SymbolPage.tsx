@@ -23,7 +23,7 @@ import { API, ADMIN, adminFetch } from '../lib/api'
 import { useConfig } from '../lib/useConfig'
 import { useUzman } from '../lib/gorunum'
 import { fmt, yuzde, oranYuzde } from '../lib/format'
-import { ruhHaliHesapla, type AggRow } from '../lib/sentiment'
+import { type HaberTonu } from '../lib/sentiment'
 import { suruculeriTopla, listeCoz } from '../lib/drivers'
 import { seviyeleriTopla, uzaklikYuzde, type Seviye } from '../lib/levels'
 import { tazelikDurumu, sureYaz } from '../lib/tazelik'
@@ -59,7 +59,7 @@ export default function SymbolPage() {
   const [sp, setSp] = useSearchParams()
 
   const [uzman] = useUzman()
-  const [agg, setAgg] = useState<AggRow[] | null>(null)
+  const [ton, setTon] = useState<HaberTonu | null>(null)
   /** Bu hissenin tahmin günlüğü — modelin buradaki sicili. */
   // Sicil sonucu hangi sembole ait olduğunu taşır: sembol değişince eski
   // sembolün sicili bir kare bile görünmez (eskiden efekt içinde null'lanıyordu).
@@ -91,8 +91,8 @@ export default function SymbolPage() {
   useEffect(() => {
     let dur = false
     const al = () => {
-      fetch(`${API}/signals/aggregate?hours=48`).then(r => r.ok ? r.json() : null)
-        .then(d => { if (!dur && d) setAgg(d) }).catch(() => {})
+      fetch(`${API}/signals/tone?hours=48`).then(r => r.ok ? r.json() : null)
+        .then(d => { if (!dur && d) setTon(d) }).catch(() => {})
 
       // Genel isabet: özet TÜM günlük üzerinden hesaplanıyor, dönen satırlar
       // gerekmiyor — o yüzden limit en düşükte.
@@ -139,7 +139,6 @@ export default function SymbolPage() {
     () => analiz ? suruculeriTopla(analiz.keyDrivers, analiz.risks).slice(0, 6) : [],
     [analiz])
 
-  const ruh = useMemo(() => ruhHaliHesapla(agg ?? []), [agg])
 
   const genislik = useMemo(() => genislikSay(assets), [assets])
 
@@ -768,10 +767,10 @@ export default function SymbolPage() {
 
               <div style={{ display: 'flex', justifyContent: 'space-between',
                             alignItems: 'baseline' }}>
-                <span className="u-sub">Haber duyarlılığı</span>
+                <span className="u-sub">Borsa haberlerinin tonu</span>
                 <span className="u-num" style={{ fontWeight: 600 }}>
-                  {ruh.puan ?? '—'}{' '}
-                  <span className="u-exact">{ruh.etiket.toLocaleLowerCase('tr-TR')}</span>
+                  {ton?.puan ?? '—'}{' '}
+                  <span className="u-exact">{(ton?.etiket ?? 'veri yok').toLocaleLowerCase('tr-TR')}</span>
                 </span>
               </div>
             </div>

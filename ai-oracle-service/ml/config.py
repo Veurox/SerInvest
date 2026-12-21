@@ -95,6 +95,10 @@ MIN_POSITION_PCT = 0.01    # bunun altındaki boyut = toz; pozisyon açılmaz
 META_MODEL_FILE  = ML_DIR / "meta_model.joblib"
 META_INFO_FILE   = ML_DIR / "meta_model.json"
 META_LOG_FILE    = ML_DIR / "meta_log.csv"
+# Haber sütunlarının ANLAMI bu gün değişti (yön okuyucu, hisse eşleştirme ve
+# jeopolitik tanımı yenilendi — docs/PLAN_2026-10.md §4j). Önceki satırlar
+# farklı bir ölçümdür: eğitime ve "kaç gün birikti" sayacına GİRMEZ.
+META_NEWS_SINCE  = "2026-12-21"
 MIN_META_SAMPLES = 300      # değerlendirilmiş AL örneği tabanı
 META_MIN_AUC     = 0.55     # test AUC bunun altındaysa canlıya alınmaz
 META_VETO_P      = 0.40     # P(birincil haklı) bunun altı → AL veto

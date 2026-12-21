@@ -292,14 +292,14 @@ def _admin_make_app():
         yayılmıştı ve çoğu son bir aydaydı. Ölçüt GÜN sayısı.
         """
         import csv as _csv
-        from ml.config import FEATURE_LOG_FILE, META_LOG_FILE, PREDICTION_LOG
+        from ml.config import FEATURE_LOG_FILE, META_LOG_FILE, META_NEWS_SINCE, PREDICTION_LOG
         TARGET_DAYS = 180   # anlamlı bir walk-forward için asgari
 
         out = {"target_days": TARGET_DAYS, "sources": []}
 
-        def _days(path, *cols) -> tuple[int, int]:
+        def _days(path, *cols, since: str = "") -> tuple[int, int]:
             """
-            Dosyadaki benzersiz gün sayısı ve satır sayısı.
+            Dosyadaki benzersiz gün sayısı ve satır sayısı (since: bu günden itibaren).
 
             Tarih kolonu adı dosyadan dosyaya değişiyor (feature_log 'date',
             meta_log ve predictions 'timestamp'). İlk yazımda tek ad varsayıp
@@ -318,6 +318,7 @@ def _admin_make_app():
             col = next((c for c in cols if c in rows[0]), None)
             if col is None:
                 return 0, len(rows)
+            rows = [r for r in rows if (r.get(col) or "")[:10] >= since]
             return len({(r.get(col) or "")[:10] for r in rows if r.get(col)}), len(rows)
 
         def add(name, days, rows, note):
@@ -331,9 +332,10 @@ def _admin_make_app():
         # haber/temel kayıt sayısı YANILTICI: 08/2026'da 10.448 haber kaydı vardı
         # ama 73 güne yayılmıştı ve çoğu son bir aydaydı. Asıl soru "kaç gün
         # boyunca NOKTASAL-ZAMANLI özellik ürettik" — cevabı bu loglarda.
-        d, n = _days(META_LOG_FILE, "timestamp", "date")
+        d, n = _days(META_LOG_FILE, "timestamp", "date", since=META_NEWS_SINCE)
         add("Haber özellikleri", d, n,
-            "meta katmanın eğitim verisi — 180 güne ulaşınca META_ENABLED açılabilir")
+            "meta katmanın eğitim verisi — 180 güne ulaşınca META_ENABLED açılabilir "
+            f"(haber ölçümü {META_NEWS_SINCE} tarihinde yenilendi, sayaç o günden)")
         d, n = _days(FEATURE_LOG_FILE, "date", "ts")
         add("Teknik özellikler", d, n, "PSI drift tabanı")
         d, n = _days(PREDICTION_LOG, "timestamp")

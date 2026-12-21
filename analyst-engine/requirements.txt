@@ -5,8 +5,6 @@
 # koş, modeli yeniden kaydet.
 pika==1.4.4
 feedparser==6.0.14
-transformers==5.16.1
-langdetect==1.0.9
 requests==2.34.2
 playwright==1.62.0
 beautifulsoup4==4.15.0

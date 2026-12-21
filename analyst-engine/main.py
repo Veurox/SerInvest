@@ -2,7 +2,7 @@
 SerInvest Haber Analiz Motoru (Faz 0)
 --------------------------------------
 - Türkçe + İngilizce RSS haberleri çeker
-- Çok dilli DistilBERT ile duygu analizi yapar (VADER yerine)
+- Başlığın yönünü açık kurallarla okur (ton.py — ölçülmüş, yapay zekâ modeli yok)
 - BIST hisselerini, altın/gümüş/petrolü ve makro olayları tespit eder
 - Yapılandırılmış mesajları RabbitMQ 'news.analyzed' kuyruğuna gönderir
 """
@@ -17,7 +17,9 @@ import os
 import socket
 import feedparser
 from pathlib import Path
-from transformers import pipeline as hf_pipeline
+
+import eslestir
+import ton
 
 # RabbitMQ kimlik bilgileri (04.09.2026 güvenlik sertleştirmesi).
 # ÖNCEDEN OKUNMUYORDU: pika.ConnectionParameters'a credentials verilmediği için
@@ -50,19 +52,21 @@ EVENT_PATTERNS: list[tuple[str, str, int]] = [
     ("KAR_ACIKLAMA",   r"net dönem kar|net donem kar|bilanço|bilanco|finansal sonuç|finansal sonuc|earnings|net profit|quarterly result", 0),
     ("SOZLESME",       r"ihale|sözleşme imza|sozlesme imza|anlaşma imza|anlasma imza|sipariş ald|siparis ald|contract award|new order", +1),
     ("YATIRIM",        r"yatırım karar|yatirim karar|kapasite art|yeni fabrika|tesis aç|tesis ac|üretim tesisi|uretim tesisi|new plant|capacity expansion", +1),
-    ("YONETIM",        r"genel müdür|genel mudur|yönetim kurulu başkan|yonetim kurulu baskan|ceo|istifa|atan(dı|di|ma)|resign|appoint", 0),
-    ("CEZA_SORUSTURMA", r"soruşturma|sorusturma|spk ceza|rekabet kurumu|idari para ceza|dava aç|dava ac|mahkeme karar|investigation|lawsuit|fine[sd]?\b|penalty", -1),
-    ("DERECELENDIRME", r"not artır|not artir|not indir|hedef fiyat|kredi notu|tavsiye yükselt|tavsiye yukselt|tavsiye düşür|tavsiye dusur|upgrade|downgrade|price target|rating", 0),
+    ("YONETIM",        r"genel müdür|genel mudur|yönetim kurulu başkan|yonetim kurulu baskan|\bceo\b|istifa|atan(dı|di|ma)|resign|appoint", 0),
+    ("CEZA_SORUSTURMA", r"soruşturma|sorusturma|spk ceza|rekabet kurumu|idari para ceza|dava aç|dava ac|mahkeme karar|investigation|lawsuit|\bfine[sd]?\b|penalty", -1),
+    ("DERECELENDIRME", r"not artır|not artir|not indir|hedef fiyat|kredi notu|tavsiye yükselt|tavsiye yukselt|tavsiye düşür|tavsiye dusur|upgrade|downgrade|price target|\brating", 0),
     ("FAIZ_KARARI",    r"faiz karar|politika faizi|tcmb.*faiz|faiz.*tcmb|merkez bankası faiz|merkez bankasi faiz|fed.*(faiz|rate)|rate (decision|cut|hike)|interest rate", 0),
     ("ENFLASYON",      r"enflasyon|tüfe|tufe|üfe\b|ufe\b|inflation|cpi\b|ppi\b", 0),
-    ("JEOPOLITIK",     r"savaş|savas|saldırı|saldiri|yaptırım|yaptirim|çatışma|catisma|füze|fuze|işgal|isgal|war\b|attack|sanction|missile|invasion|conflict", -1),
+    ("JEOPOLITIK",     r"savaş|savas|saldırı|saldiri|yaptırım|yaptirim|çatışma|catisma|füze|fuze|işgal|isgal|\bwar\b|attack|sanction|missile|invasion|conflict", -1),
     ("MAKRO_VERI",     r"büyüme veri|buyume veri|gsyh|işsizlik|issizlik|cari (açık|acik|denge)|pmi\b|sanayi üretim|sanayi uretim|gdp|unemployment|current account", 0),
 ]
-_EVENT_RE = [(name, re.compile(pat, re.IGNORECASE), hint) for name, pat, hint in EVENT_PATTERNS]
+# Desen de metin de katlanır: "İHALE" ile "ihale" aynı sayılsın (str.lower İ'yi bozar)
+_EVENT_RE = [(name, re.compile(eslestir.katla(pat)), hint) for name, pat, hint in EVENT_PATTERNS]
 
 
 def classify_event(text: str) -> str:
     """Haber metni → yapılandırılmış olay tipi. Eşleşme yoksa GENEL."""
+    text = eslestir.katla(text)
     for name, rx, _hint in _EVENT_RE:
         if rx.search(text):
             return name
@@ -131,161 +135,6 @@ class NoveltyTracker:
 NOVELTY = NoveltyTracker()
 
 # ── BIST Ticker Sözlüğü ────────────────────────────────────────────────────────
-BIST_KEYWORDS = {
-    # ── BIST-30 (Haber-yoğun) ──────────────────────────────────────────────
-    "thyao": "THYAO", "türk hava yolları": "THYAO", "türk hava": "THYAO", "turkish airlines": "THYAO", "turk hava": "THYAO",
-    "garan": "GARAN", "garanti bankası": "GARAN", "garanti bbva": "GARAN", "garanti bank": "GARAN",
-    "akbnk": "AKBNK", "akbank": "AKBNK",
-    "eregl": "EREGL", "erdemir": "EREGL", "ereğli demir": "EREGL",
-    "sise":  "SISE",  "şişecam": "SISE", "sisecam": "SISE",
-    "kchol": "KCHOL", "koç holding": "KCHOL", "koc holding": "KCHOL",
-    "arclk": "ARCLK", "arçelik": "ARCLK", "arcelik": "ARCLK",
-    "bimas": "BIMAS", "bim mağaza": "BIMAS", "bim birleşik": "BIMAS",
-    "asels": "ASELS", "aselsan": "ASELS",
-    "froto": "FROTO", "ford otosan": "FROTO",
-    "tuprs": "TUPRS", "tüpraş": "TUPRS", "tupras": "TUPRS",
-    "sasa":  "SASA",  "sasa polyester": "SASA",
-    "sahol": "SAHOL", "sabancı holding": "SAHOL", "sabanci": "SAHOL", "sabancı sahol": "SAHOL",
-    "ttkom": "TTKOM", "türk telekom": "TTKOM", "turk telekom": "TTKOM",
-    "tcell": "TCELL", "turkcell": "TCELL",
-    "pgsus": "PGSUS", "pegasus hava": "PGSUS", "pegasus airlines": "PGSUS",
-    "mgros": "MGROS", "migros": "MGROS",
-    "ekgyo": "EKGYO", "emlak gyo": "EKGYO", "emlak konut": "EKGYO",
-    "halkb": "HALKB", "halkbank": "HALKB", "halk bankası": "HALKB",
-    "vakbn": "VAKBN", "vakıfbank": "VAKBN", "vakifbank": "VAKBN", "vakıf bank": "VAKBN",
-    "ykbnk": "YKBNK", "yapı kredi": "YKBNK", "yapi kredi": "YKBNK", "ykb ": "YKBNK",
-    "petkm": "PETKM", "petkim": "PETKM",
-    "krdmd": "KRDMD", "kardemir": "KRDMD",
-    "dohol": "DOHOL", "doğan holding": "DOHOL", "dogan holding": "DOHOL",
-    "ccola": "CCOLA", "coca-cola içecek": "CCOLA", "coca cola içecek": "CCOLA",
-    "isctr": "ISCTR", "iş bankası": "ISCTR", "isbank": "ISCTR", "is bankasi": "ISCTR",
-    "toaso": "TOASO", "tofaş": "TOASO", "tofas": "TOASO",
-    "vestl": "VESTL", "vestel": "VESTL",
-
-    # ── BIST-50 (Genişletilmiş) ────────────────────────────────────────────
-    "tavhl": "TAVHL", "tav havalimanları": "TAVHL", "tav havalimanlari": "TAVHL", "tav airport": "TAVHL",
-    "aefes": "AEFES", "anadolu efes": "AEFES",
-    "enkai": "ENKAI", "enka inşaat": "ENKAI", "enka insaat": "ENKAI",
-    "tralt": "TRALT", "türkiye altın": "TRALT",
-    "trmet": "TRMET", "türkiye metal": "TRMET",
-    "mpark": "MPARK", "mlp sağlık": "MPARK", "mlp saglik": "MPARK",
-    "gubrf": "GUBRF", "gübre fabrika": "GUBRF", "gubre fabrika": "GUBRF",
-    "akcns": "AKCNS", "akçansa": "AKCNS", "akcansa": "AKCNS",
-    "cimsa": "CIMSA", "çimsa": "CIMSA",
-    "doas":  "DOAS",  "doğuş otomotiv": "DOAS", "dogus otomotiv": "DOAS",
-    "aksen": "AKSEN", "aksa enerji": "AKSEN",
-    "sokm":  "SOKM",  "şok market": "SOKM", "sok market": "SOKM", "şok marketler": "SOKM",
-    "brisa": "BRISA", "brisa lastik": "BRISA", "bridgestone sabancı": "BRISA",
-
-    # ── BIST-100 Ek (kalan haber-yoğun büyük şirketler) ────────────────────
-    "agesa": "AGESA", "agesa hayat": "AGESA", "agesa emeklilik": "AGESA",
-    "alark": "ALARK", "alarko holding": "ALARK", "alarko": "ALARK",
-    "anhyt": "ANHYT", "anadolu hayat": "ANHYT", "anadolu sigorta": "ANHYT",
-    "askgs": "ASUZU", "anadolu isuzu": "ASUZU", "ısuzu": "ASUZU",
-    "bagfs": "BAGFS", "bagfaş": "BAGFS", "bagfas": "BAGFS",
-    "bera":  "BERA",  "bera holding": "BERA",
-    "bobet": "BOBET", "boğaziçi beton": "BOBET",
-    "bucim": "BUCIM", "bursa çimento": "BUCIM",
-    "cante": "CANTE", "çan2 termik": "CANTE",
-    "ctkns": "CTKNS", "çatkın gıda": "CTKNS",
-    "deva":  "DEVA",  "deva holding": "DEVA", "deva ilaç": "DEVA",
-    "ecilc": "ECILC", "eczacıbaşı ilaç": "ECILC", "eczacıbaşı yatırım": "ECZYT",
-    "eczyt": "ECZYT", "eczacıbaşı": "ECZYT",
-    "egeen": "EGEEN", "ege endüstri": "EGEEN",
-    "ekos":  "EKOS",  "ekos enerji": "EKOS",
-    "fenerbahçe": "FENER", "fenerbahce": "FENER", "fb spor": "FENER",
-    "gesan": "GESAN", "girişim elektrik": "GESAN",
-    "goodyear": "GOODY", "goodyear lastik": "GOODY",
-    "hekts": "HEKTS", "hektaş": "HEKTS", "hektas": "HEKTS",
-    "ipekg": "IPEKE", "ipek doğal enerji": "IPEKE",
-    "izmdc": "IZMDC", "izmir demir çelik": "IZMDC",
-    "kartn": "KARTN", "kartonsan": "KARTN",
-    "kayse": "KAYSE", "kayseri şeker": "KAYSE",
-    "kfein": "KFEIN", "kafein yazılım": "KFEIN",
-    "kontr": "KONTR", "kontrolmatik": "KONTR",
-    "kordsa": "KORDS","kordsa teknik": "KORDS",
-    "koton": "KOTON", "koton mağazacılık": "KOTON",
-    "kozaa": "KOZAA", "koza anadolu": "KOZAA",
-    "kozal": "KOZAL", "koza altın": "KOZAL", "koza altin": "KOZAL",
-    "logo":  "LOGO",  "logo yazılım": "LOGO", "logo yazilim": "LOGO",
-    "mavi":  "MAVI",  "mavi giyim": "MAVI",
-    "naturel": "NATEN", "naturelnet enerji": "NATEN",
-    "netas": "NETAS", "netaş": "NETAS",
-    "odas":  "ODAS",  "odaş elektrik": "ODAS", "odas elektrik": "ODAS",
-    "otkar": "OTKAR", "otokar": "OTKAR",
-    "oyakc": "OYAKC", "oyak çimento": "OYAKC",
-    "papil": "PAPIL", "papilon savunma": "PAPIL",
-    "penta": "PENTA", "penta teknoloji": "PENTA",
-    "qua":   "QUAGR", "qua granite": "QUAGR",
-    "selec": "SELEC", "selçuk ecza": "SELEC", "selcuk ecza": "SELEC",
-    "skbnk": "SKBNK", "şekerbank": "SKBNK", "sekerbank": "SKBNK",
-    "smrtg": "SMRTG", "smart güneş": "SMRTG", "smart gunes": "SMRTG",
-    "tkfen": "TKFEN", "tekfen holding": "TKFEN", "tekfen inşaat": "TKFEN",
-    "tmsn":  "TMSN",  "tümosan motor": "TMSN", "tumosan motor": "TMSN",
-    "trgyo": "TRGYO", "torunlar gyo": "TRGYO",
-    "tsk":   "TSKB",  "tskb": "TSKB", "türkiye sınai kalkınma": "TSKB",
-    "ttrak": "TTRAK", "türk traktör": "TTRAK", "turk traktor": "TTRAK",
-    "ulker": "ULKER", "ülker bisküvi": "ULKER", "ulker biskuvi": "ULKER",
-    "vesbe": "VESBE", "vestel beyaz": "VESBE",
-    "yatas": "YATAS", "yataş yatak": "YATAS", "yatas yatak": "YATAS",
-    "zorlu": "ZOREN", "zorlu enerji": "ZOREN",
-    "alkim": "ALKIM", "alkim kimya": "ALKIM",
-    "ayen":  "AYEN",  "ayen enerji": "AYEN",
-    "kervn": "KERVN", "kervan gıda": "KERVN", "kervan gida": "KERVN",
-    "tatgd": "TATGD", "tat gıda": "TATGD", "tat gida": "TATGD",
-
-    # ── Ek Sık Görülen Şirketler ────────────────────────────────────────────
-    "enjsa":  "ENJSA", "enerjisa": "ENJSA", "enerjisa enerji": "ENJSA",
-    "hlgyo":  "HLGYO", "halk gyo": "HLGYO", "halk gayrimenkul": "HLGYO",
-    "ykgyo":  "YKGYO", "yapı kredi gyo": "YKGYO", "yapi kredi gyo": "YKGYO",
-    "tursg":  "TURSG", "türkiye sigorta": "TURSG", "turkiye sigorta": "TURSG",
-    "aghol":  "AGHOL", "anadolu grubu": "AGHOL", "anadolu group": "AGHOL",
-    "ttgyo":  "TTGYO", "türkerler gyo": "TTGYO",
-    "indes":  "INDES", "index grup": "INDES", "index group": "INDES",
-    "prkme":  "PRKME", "park elektrik": "PRKME",
-    "bfren":  "BFREN", "bosch fren": "BFREN",
-    "cment":  "CMENT", "çimentaş": "CMENT", "cimentas": "CMENT",
-    "izocm":  "IZOCM", "izocam": "IZOCM",
-    "lmkdc":  "LMKDC", "limak çimento": "LMKDC",
-    "karsn":  "KARSN", "karsan otomotiv": "KARSN", "karsan": "KARSN",
-    "nthol":  "NTHOL", "net holding": "NTHOL",
-    "tcman":  "TCMAN", "türkiye çimento": "TCMAN",
-    "adese":  "ADESE", "adese alışveriş": "ADESE",
-    "albrk":  "ALBRK", "albaraka türk": "ALBRK", "albaraka": "ALBRK",
-    "kuyas":  "KUYAS", "kuyaş": "KUYAS",
-    "mhrtn":  "MHRTN", "mehur inşaat": "MHRTN",
-    "issen":  "ISSEN", "işkur": "ISKUR",
-    "avhol":  "AVHOL", "avrasya holding": "AVHOL",
-    "banvt":  "BANVT", "bandırma vitamin": "BANVT",
-    "rygyo":  "RYGYO", "ray sigorta": "RYGYO",
-    "bmsch":  "BMSCH", "bmsc holding": "BMSCH",
-    "euhol":  "EUHOL", "euro holding": "EUHOL",
-}
-
-COMMODITY_KEYWORDS = {
-    "gold": "XAUUSD", "altın": "XAUUSD", "xau": "XAUUSD", "gold price": "XAUUSD",
-    "silver": "XAGUSD", "gümüş": "XAGUSD", "xag": "XAGUSD",
-    "oil": "BRENTOIL", "petrol": "BRENTOIL", "brent": "BRENTOIL", "crude": "BRENTOIL",
-    "natural gas": "NATGAS", "doğalgaz": "NATGAS", "lng": "NATGAS",
-    "copper": "COPPER", "bakır": "COPPER",
-}
-
-MACRO_KEYWORDS = {
-    "bist": "BIST100", "borsa istanbul": "BIST100", "bist100": "BIST100", "bist 100": "BIST100",
-    "dow jones": "DJI", "s&p 500": "SP500", "s&p500": "SP500", "nasdaq": "NASDAQ",
-    "fed": "FED", "federal reserve": "FED", "faiz": "FED",
-    "tcmb": "TCMB", "merkez bankası": "TCMB", "central bank": "TCMB",
-    "enflasyon": "INFLATION", "inflation": "INFLATION", "tüfe": "INFLATION",
-    "usdtry": "USDTRY", "dolar/tl": "USDTRY", "usd/try": "USDTRY",
-    "dolar": "USDTRY", "dollar": "USDTRY",
-    "eurtry": "EURTRY", "euro/tl": "EURTRY",
-    "bitcoin": "BTC", "btc": "BTC", "kripto": "BTC",
-    "bütçe": "MACRO_TR", "budget": "MACRO_TR",
-    "gdp": "MACRO_GLOBAL", "büyüme": "MACRO_TR", "growth": "MACRO_GLOBAL",
-    "jeopolitik": "GEOPOLITICAL", "geopolitic": "GEOPOLITICAL", "savaş": "GEOPOLITICAL",
-    "war": "GEOPOLITICAL", "sanctions": "GEOPOLITICAL", "yaptırım": "GEOPOLITICAL",
-}
-
 RSS_FEEDS = {
     # ── Türkçe Genel Ekonomi ───────────────────────────────────────────────
     "AA Ekonomi":          "https://www.aa.com.tr/tr/rss/default?cat=ekonomi",
@@ -314,50 +163,6 @@ RSS_FEEDS = {
     "MarketWatch":         "https://feeds.content.dowjones.io/public/rss/mw_realtimeheadlines",
     # NOT: Foreks (403), Dünya Gazetesi/Borsa (404), CNBC World, Bloomberg HT Borsa/Şirket,
     # Mynet, Finans Gündem — test edildi, çalışmıyor, çıkarıldı.
-}
-
-JEOPOLITIK_KEYWORDS = [
-    "war", "savaş", "conflict", "çatışma", "sanction", "yaptırım",
-    "geopolitic", "jeopolitik", "nato", "un security", "bm güvenlik",
-    "election", "seçim", "government", "hükümet", "central bank", "merkez",
-    "crisis", "kriz", "recession", "durgunluk", "gdp", "büyüme",
-    "inflation", "enflasyon", "interest rate", "faiz",
-    "fed meeting", "fomc", "tcmb toplantı",
-]
-
-# ── Türkçe Finansal Lexicon Boost ──────────────────────────────────────────
-# Multilingual DistilBERT genel sentimente bakar; "rekor kar", "ihale aldı",
-# "zarar açıkladı" gibi BIST haberlerindeki net finansal sinyalleri tutarlı
-# yakalayamaz. Bu sözlük modelin çıktısına +/- ek ağırlık verir.
-FIN_POSITIVE = {
-    "rekor kar": 0.30, "rekor kâr": 0.30, "kar açıkladı": 0.20, "kâr açıkladı": 0.20,
-    "kar artışı": 0.20, "kâr artışı": 0.20, "kar marjı arttı": 0.20,
-    "ihale aldı": 0.25, "ihale kazandı": 0.25, "sözleşme imzaladı": 0.20,
-    "anlaşma imzaladı": 0.18, "stratejik ortaklık": 0.15,
-    "ihracat arttı": 0.20, "kapasite artış": 0.18, "yatırım kararı": 0.15,
-    "büyüme": 0.12, "rekor seviye": 0.18, "zirve": 0.15, "tarihi zirve": 0.25,
-    "beklenti üstü": 0.22, "tahminleri aştı": 0.22, "yükseliş trendi": 0.15,
-    "temettü dağıtacak": 0.18, "temettü artırdı": 0.20, "bedelsiz sermaye": 0.15,
-    "hedef yükseltildi": 0.20, "al tavsiyesi": 0.25, "alım tavsiyesi": 0.25,
-    "outperform": 0.20, "buy rating": 0.20, "upgrade": 0.18,
-    "record high": 0.22, "all-time high": 0.25, "beat estimates": 0.22,
-}
-
-FIN_NEGATIVE = {
-    "zarar açıkladı": -0.30, "zarar kaydetti": -0.28, "zarar yazdı": -0.25,
-    "kar düşüşü": -0.22, "kâr düşüşü": -0.22, "gelir düştü": -0.18,
-    "iflas": -0.40, "tasfiye": -0.35, "moratorium": -0.30, "borç krizi": -0.30,
-    "ihale iptali": -0.25, "sözleşme feshi": -0.22, "üretim durdu": -0.25,
-    "fabrika kapandı": -0.25, "üretim durduruldu": -0.25,
-    "ihracat düştü": -0.18, "kapasite düştü": -0.18, "yatırım iptali": -0.20,
-    "beklenti altı": -0.22, "tahminlerin altında": -0.22, "düşüş trendi": -0.15,
-    "temettü iptali": -0.25, "temettü askıya": -0.22,
-    "hedef düşürüldü": -0.22, "sat tavsiyesi": -0.25, "satım tavsiyesi": -0.25,
-    "underperform": -0.22, "sell rating": -0.22, "downgrade": -0.20,
-    "missed estimates": -0.22, "profit warning": -0.28, "lawsuit": -0.18,
-    "soruşturma": -0.18, "para cezası": -0.20, "ceza kesildi": -0.20,
-    "skandal": -0.22, "dolandırıcılık": -0.30, "yolsuzluk": -0.28,
-    "deprem": -0.10, "yangın": -0.10, "kaza": -0.08,  # operasyonel risk
 }
 
 # Kaynak güven ağırlıkları — BIST haberi için Türkçe kaynaklar daha güvenilir
@@ -404,26 +209,8 @@ SOURCE_WEIGHTS = {
 
 class NewsAnalyzer:
     def __init__(self):
-        print("Sentiment modelleri yükleniyor...")
-        # 1) Türkçe BERT — TR kaynaklardaki BIST haberlerini çok daha iyi anlar.
-        #    "TAV 19M yolcuya hizmet verdi" → BULLISH (multilingual bunu NEUTRAL görüyordu)
-        print("  [1/2] Türkçe BERT (savasy/bert-base-turkish-sentiment-cased)...")
-        self.sentiment_tr = hf_pipeline(
-            "sentiment-analysis",
-            model="savasy/bert-base-turkish-sentiment-cased",
-            top_k=None,
-            device=-1,
-        )
-        # 2) Çok dilli DistilBERT — İngilizce / global haberler için
-        print("  [2/2] Çok dilli DistilBERT (lxyuan)...")
-        self.sentiment_ml = hf_pipeline(
-            "sentiment-analysis",
-            model="lxyuan/distilbert-base-multilingual-cased-sentiments-student",
-            top_k=None,
-            device=-1,
-        )
         self.seen_guids: set[str] = self._load_seen_guids()
-        print(f"Her iki model yüklendi. ({len(self.seen_guids)} bilinen GUID yüklendi)")
+        print(f"Haber okuyucu hazır ({len(self.seen_guids)} bilinen GUID yüklendi)")
 
     @staticmethod
     def _load_seen_guids() -> set[str]:
@@ -442,88 +229,6 @@ class NewsAnalyzer:
             SEEN_GUIDS_FILE.write_text(json.dumps(recent, ensure_ascii=False))
         except Exception as e:
             print(f"  [seen_guids] kaydetme hatası: {e}")
-
-    @staticmethod
-    def _kw_match(kw: str, text_lower: str) -> bool:
-        """
-        Kısa BIST kodları (örn. "selec", "deva", "logo") "selection",
-        "devasa", "logoyla" gibi yaygın kelimelerin substring'i olarak
-        eşleşip yanlış pozitif üretiyordu. ≤6 harf anahtarlar için word
-        boundary (\\b) ile tam kelime eşleştir; uzun çok kelimeli ifadeler
-        için substring yeterli (zaten yeterince spesifik).
-        """
-        if " " in kw or len(kw.strip()) > 6:
-            return kw in text_lower
-        # Kısa anahtar: tam kelime sınırı
-        return re.search(rf"\b{re.escape(kw.strip())}\b", text_lower) is not None
-
-    def detect_asset(self, text: str) -> tuple[str, str]:
-        text_lower = text.lower()
-
-        for kw, ticker in BIST_KEYWORDS.items():
-            if self._kw_match(kw, text_lower):
-                return ticker, "BIST"
-
-        for kw, asset in COMMODITY_KEYWORDS.items():
-            if self._kw_match(kw, text_lower):
-                return asset, "COMMODITY"
-
-        for kw, asset in MACRO_KEYWORDS.items():
-            if self._kw_match(kw, text_lower):
-                return asset, "MACRO"
-
-        return "GLOBAL", "GENERAL"
-
-    def detect_geopolitical(self, text: str) -> bool:
-        text_lower = text.lower()
-        return any(kw in text_lower for kw in JEOPOLITIK_KEYWORDS)
-
-    def _financial_lexicon_boost(self, text_lower: str) -> float:
-        """
-        Türkçe finansal lexicon ile sentiment skorunu güçlendirir.
-        Genel sentiment modelinin "kar açıkladı" gibi finansal ifadeleri yatay
-        algılaması sorununu giderir. Birden fazla eşleşmede toplam clip[-0.5, 0.5].
-        """
-        boost = 0.0
-        for kw, w in FIN_POSITIVE.items():
-            if kw in text_lower:
-                boost += w
-        for kw, w in FIN_NEGATIVE.items():
-            if kw in text_lower:
-                boost += w
-        return max(-0.50, min(0.50, boost))
-
-    def analyze_sentiment(self, text: str, is_tr_source: bool = False) -> tuple[float, str]:
-        """
-        is_tr_source=True → Türkçe BERT (savasy) kullan — BIST haberleri için optimize.
-        is_tr_source=False → Çok dilli DistilBERT (lxyuan) — İngilizce/global haberler.
-
-        Her iki model da 'positive' ve 'negative' label üretir; Türkçe model 'notr',
-        multilingual model 'neutral' kullanır. compound = positive - negative formülü
-        her ikisi için de çalışır.
-        """
-        try:
-            model = self.sentiment_tr if is_tr_source else self.sentiment_ml
-            results = model(text[:512])[0]
-            scores = {r["label"].lower(): r["score"] for r in results}
-            compound = scores.get("positive", 0.0) - scores.get("negative", 0.0)
-
-            # Finansal lexicon boost — "rekor kar", "zarar açıkladı" gibi
-            # BIST haberlerine özgü güçlü sinyalleri sentimente ekle.
-            lex_boost = self._financial_lexicon_boost(text.lower())
-            compound  = round(max(-1.0, min(1.0, compound + lex_boost)), 4)
-
-            if compound > 0.15:
-                label = "BULLISH"
-            elif compound < -0.15:
-                label = "BEARISH"
-            else:
-                label = "NEUTRAL"
-
-            return compound, label
-        except Exception as e:
-            print(f"Sentiment hatası: {e}")
-            return 0.0, "NEUTRAL"
 
     @staticmethod
     def _entry_published_utc(entry) -> str:
@@ -580,11 +285,9 @@ class NewsAnalyzer:
                     summary = getattr(entry, "summary", "")
                     full_text = f"{title}. {summary}"
 
-                    entity, asset_type = self.detect_asset(full_text)
-                    # Türkçe kaynaklar için TR-BERT, İngilizce için multilingual model
-                    is_tr = is_tr_source
-                    compound, sentiment_label = self.analyze_sentiment(full_text, is_tr_source=is_tr)
-                    is_geopolitical = self.detect_geopolitical(full_text)
+                    entity, asset_type = eslestir.varlik(title, summary)
+                    compound, sentiment_label = ton.puanla(title)
+                    is_geopolitical = eslestir.jeopolitik(full_text)
 
                     # Kaynak güveni: BIST haberi için Türkçe kaynaklar 1.3×,
                     # global/CNBC kaynakları 0.7-0.85×. BIST dışı asset'ler için
@@ -605,7 +308,7 @@ class NewsAnalyzer:
                         "entity": entity,
                         "asset_type": asset_type,
                         "sentiment_score": round(weighted, 4),
-                        "sentiment_raw":   round(compound, 4),  # ham model çıktısı (debug)
+                        "sentiment_raw":   round(compound, 4),  # kaynak ağırlığı uygulanmamış puan
                         "source_weight":   round(src_weight, 2),
                         "sentiment_label": sentiment_label,
                         "is_geopolitical": is_geopolitical,
@@ -613,7 +316,7 @@ class NewsAnalyzer:
                         # ── Faz 1 (ml v4): point-in-time haber deposu alanları ──
                         "guid": guid[:512],                       # dedupe anahtarı
                         "published_at": self._entry_published_utc(entry),  # event_ts
-                        "lang": "tr" if is_tr else "en",
+                        "lang": "tr" if is_tr_source else "en",
                         # ── Faz 3 (ml v4): olay tipolojisi + yenilik ──
                         "event_type": classify_event(full_text),
                         "novelty": NOVELTY.score_and_add(title),
@@ -1016,11 +719,8 @@ class KAPFetcher:
             # Bildirim türü boost (temettü, zarar, sözleşme vb.)
             type_boost, src_weight = self._kap_type_boost(subject, dtype)
 
-            # Türkçe BERT ile sentiment
             full_text = f"{company} - {subject}. {dtype}"
-            compound, sentiment_label = self.analyzer.analyze_sentiment(
-                full_text, is_tr_source=True
-            )
+            compound, sentiment_label = ton.puanla(subject)
 
             # Type boost ekle
             compound = round(max(-1.0, min(1.0, compound + type_boost)), 4)

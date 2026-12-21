@@ -28,7 +28,7 @@ import { useConfig } from '../lib/useConfig'
 import { useUzman } from '../lib/gorunum'
 import { fmt, yuzde, oranYuzde } from '../lib/format'
 import { tazelikDurumu, sureYaz } from '../lib/tazelik'
-import { ruhHaliHesapla, type AggRow } from '../lib/sentiment'
+import { tonSayimi, type HaberTonu } from '../lib/sentiment'
 import { Gauge, DotStrip, BarWithRef, PriceBarriers } from '../components/viz'
 import { genislikSay } from '../lib/degisim'
 import { TerimTip, Icon } from '../components/ui'
@@ -73,7 +73,7 @@ export default function TodayPage() {
   const cfg = useConfig()
   const [uzman] = useUzman()
 
-  const [agg, setAgg] = useState<AggRow[] | null>(null)
+  const [ton, setTon] = useState<HaberTonu | null>(null)
   const [st, setSt] = useState<AdminStatus | null>(null)
   const [alGetiri, setAlGetiri] = useState<GetiriKarsilastirma | null>(null)
   const kanit = useEvidence()
@@ -91,8 +91,8 @@ export default function TodayPage() {
   useEffect(() => {
     let dur = false
     const al = () => {
-      fetch(`${API}/signals/aggregate?hours=48`).then(r => r.ok ? r.json() : null)
-        .then(d => { if (!dur && d) setAgg(d) }).catch(() => {})
+      fetch(`${API}/signals/tone?hours=48`).then(r => r.ok ? r.json() : null)
+        .then(d => { if (!dur && d) setTon(d) }).catch(() => {})
       adminFetch(`${ADMIN}/portfoyum`).then(r => r.ok ? r.json() : null)
         .then(d => { if (!dur && d?.toplam) setBenim(d) }).catch(() => {})
       adminFetch(`${ADMIN}/status`).then(r => r.ok ? r.json() : null)
@@ -116,7 +116,6 @@ export default function TodayPage() {
 
   // ── Türetilenler ──────────────────────────────────────────────────────────
 
-  const ruh = useMemo(() => ruhHaliHesapla(agg ?? []), [agg])
 
   const sonAnaliz = useMemo(() => {
     const m = new Map<string, typeof oracle[number]>()
@@ -278,12 +277,12 @@ export default function TodayPage() {
 
         {/* Haber tonu — fiyat yönü DEĞİL; etiket bunu açıkça söylüyor */}
         <div className="b-kart">
-          <span className="b-kart__etiket">Haberlerin tonu</span>
+          <span className="b-kart__etiket">Borsa haberlerinin tonu</span>
           <div style={{ display: 'flex', justifyContent: 'center' }}>
-            <Gauge deger={ruh.puan} genislik={150} />
+            <Gauge deger={ton?.puan ?? null} etiket={ton?.etiket ?? 'veri yok'} genislik={150} />
           </div>
           <span className="u-sub">
-            Son 48 saatteki {ruh.haberSayisi.toLocaleString('tr-TR')} haberin genel havası.
+            {ton ? `Son 48 saatte borsa ve şirketlerle ilgili ${tonSayimi(ton)}.` : 'Haberler alınamadı.'}{' '}
             Fiyatın yönünü göstermez.
           </span>
         </div>

@@ -5,7 +5,9 @@ Dört gerçek sinyal kaynağını gerekçeli Türkçe piyasa yorumuna dönüşt�
   1. REJİM      — XU100 vs EMA200 (ml_live.market_regime) + endeks momentumu
   2. GENİŞLİK   — kaç hisse artıda/ekside (önceki kapanışa göre) + RSI dağılımı
   3. HACİM      — XU100 hacmi bugün vs 20 günlük ortalama (yfinance)
-  4. HABER      — 24s duyarlılık/olay tipolojisi/jeopolitik (Faz 3 aggregate)
+  4. HABER      — borsa haberlerinin tonu (/signals/tone) + şirket olayları.
+                  Yalnız ANLATILIR; görünümün yönüne puan KATMAZ (21.12.2026:
+                  87 işlem gününde ertesi gün getirisiyle ilişkisi 0,07)
   + AI          — modelin kalibre AL sinyalleri özeti
 
 Harici LLM YOK — deterministik kural + şablon sentezi (proje ilkesi).
@@ -28,8 +30,6 @@ _CACHE: dict = {"ts": None, "payload": None}
 _CACHE_TTL_MIN = 15
 _LOCK = threading.Lock()
 
-_MARKET_ENTITIES = ("BIST100", "GLOBAL")
-_GEO_ENTITIES = ("BIST100", "GLOBAL", "FED")
 
 
 # ═════════════════════════════════════════════════════════════════════════════
@@ -77,27 +77,16 @@ def _volume_context() -> dict:
 
 
 def _news_context() -> dict:
-    """Faz 3 aggregate → piyasa ruh hali + olay/jeopolitik yoğunluğu."""
-    rows = infra.api_get("/api/signals/aggregate?hours=24") or []
-    by = {str(r.get("entity", "")).upper(): r for r in rows}
-    mkt = [by[e] for e in _MARKET_ENTITIES if e in by]
-    mood_raw = (sum(float(m.get("noveltyScore") or m.get("score") or 0) for m in mkt) / len(mkt)) if mkt else 0.0
-    geo = sum(int(by[e].get("geoCount") or 0) for e in _GEO_ENTITIES if e in by)
-    total = sum(int(r.get("count") or 0) for r in rows)
-    pos_ev = sum(int(r.get("positiveEvents") or 0) for r in rows)
-    neg_ev = sum(int(r.get("negativeEvents") or 0) for r in rows)
-    # BIST hisseleri arasında en pozitif/negatif haber akışlı varlıklar
-    stocks = [r for r in rows
-              if r.get("assetType") == "BIST" and int(r.get("count") or 0) >= 2
-              and str(r.get("entity", "")).upper() not in _MARKET_ENTITIES]
-    stocks.sort(key=lambda r: float(r.get("noveltyScore") or r.get("score") or 0))
+    """Borsa haberlerinin tonu (TEK KAYNAK: /signals/tone) + şirket olayları."""
+    ton = infra.api_get("/api/signals/tone?hours=48") or {}
+    rows = infra.api_get("/api/signals/aggregate?hours=48") or []
+    # "Şirket olayı" yalnız şirket haberinden sayılır; savaş haberi şirket olayı değildir.
+    sirket = [r for r in rows if r.get("assetType") == "BIST"]
     return {
-        "mood": round(((mood_raw + 1) / 2) * 100),   # 0-100
-        "mood_raw": round(mood_raw, 3),
-        "geo": geo, "total": total,
-        "pos_events": pos_ev, "neg_events": neg_ev,
-        "worst": stocks[0] if stocks else None,
-        "best": stocks[-1] if stocks else None,
+        "ton": ton,
+        "geo": sum(int(r.get("geoCount") or 0) for r in rows),
+        "pos_events": sum(int(r.get("positiveEvents") or 0) for r in sirket),
+        "neg_events": sum(int(r.get("negativeEvents") or 0) for r in sirket),
     }
 
 
@@ -121,6 +110,22 @@ def _ai_context(oracle_rows: list) -> dict:
 # ═════════════════════════════════════════════════════════════════════════════
 #  SENTEZ (kural + şablon)
 # ═════════════════════════════════════════════════════════════════════════════
+
+def _haber_metni(news: dict) -> str:
+    ton = news.get("ton") or {}
+    n = int(ton.get("toplam") or 0)
+    if not n:
+        return "Son 48 saatte borsayla ilgili haber yok."
+    metin = (f"Son 48 saatte borsa ve şirketlerle ilgili {n} haber çıktı: {ton.get('olumlu', 0)} olumlu, "
+             f"{ton.get('olumsuz', 0)} olumsuz, {ton.get('yansiz', 0)} yansız")
+    metin += f" (genel ton: {ton['etiket'].lower()}, {ton['puan']}/100). " if ton.get("puan") is not None else ". "
+    if news.get("pos_events") or news.get("neg_events"):
+        metin += (f"Şirketlerden {news['pos_events']} temettü/geri alım/sözleşme/yatırım haberi, "
+                  f"{news['neg_events']} ceza/soruşturma haberi var. ")
+    if news.get("geo"):
+        metin += f"Savaş ve yaptırım konulu {news['geo']} başlık geçti. "
+    return metin + "Haberlerin tonu fiyatın yönünü göstermez; görünüm hesabına katılmaz."
+
 
 def _compose(regime: dict, br: dict, volc: dict, news: dict, ai: dict) -> dict:
     drivers, risks, paragraphs = [], [], []
@@ -176,28 +181,10 @@ def _compose(regime: dict, br: dict, volc: dict, news: dict, ai: dict) -> dict:
                 f"(ortalama RSI {br['avg_rsi']}). {vol_txt}{ext}".strip(),
     })
 
-    # 3) Haber & duyarlılık (Faz 3 olay tipolojisi)
-    mood = news["mood"]
-    if mood >= 60: score += 0.8; drivers.append(f"Haber duyarlılığı iyimser ({mood}/100)")
-    elif mood <= 40: score -= 0.8; risks.append(f"Haber duyarlılığı negatif ({mood}/100)")
-    if news["geo"] >= 15:
-        score -= 0.7
-        risks.append(f"Son 24 saatte {news['geo']} jeopolitik başlık — manşet riski yüksek")
-    news_txt = (
-        f"Son 24 saatte {news['total']} haber işlendi; yenilik-ağırlıklı piyasa ruh hali {mood}/100 "
-        f"({'iyimser' if mood >= 58 else 'temkinli' if mood > 42 else 'negatif'}). "
-    )
-    if news["geo"] >= 8:
-        news_txt += f"Jeopolitik akış yoğun ({news['geo']} başlık) — ani fiyatlamalara açık ortam. "
-    if news["pos_events"] or news["neg_events"]:
-        news_txt += (f"Şirket olayları: {news['pos_events']} pozitif (temettü/geri alım/sözleşme) "
-                     f"— {news['neg_events']} negatif (ceza/jeopolitik) etiketlendi. ")
-    best, worst = news.get("best"), news.get("worst")
-    if best and float(best.get("noveltyScore") or 0) > 0.25:
-        news_txt += f"Haber akışı en güçlü lehte olan: {best['entity']}. "
-    if worst and float(worst.get("noveltyScore") or 0) < -0.25:
-        news_txt += f"En olumsuz akış: {worst['entity']}."
-    paragraphs.append({"topic": "Haber Akışı & Duyarlılık", "text": news_txt.strip()})
+    # 3) Haberler — anlatılır, görünümün yönüne PUAN KATMAZ (bkz. modül başlığı).
+    #    Eskiden jeopolitik sayacı 98 günün 80'inde −0,7 yazıyordu: "faiz",
+    #    "enflasyon", "merkez" geçen her haber jeopolitik sayılıyordu.
+    paragraphs.append({"topic": "Haberler", "text": _haber_metni(news)})
 
     # 4) Modelin duruşu
     ai_txt = ""

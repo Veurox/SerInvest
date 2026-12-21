@@ -32,6 +32,7 @@ from ml.config import (
     META_LOG_FILE,
     META_MIN_AUC,
     META_MODEL_FILE,
+    META_NEWS_SINCE,
     META_SIZE_ANCHOR,
     META_VETO_P,
     MIN_META_SAMPLES,
@@ -50,7 +51,7 @@ META_FEATURES = [
     "pos_events",      # sembol: pozitif yönlü olay sayısı (TEMETTU/GERI_ALIM/SOZLESME/YATIRIM)
     "neg_events",      # sembol: negatif yönlü olay sayısı (CEZA_SORUSTURMA/JEOPOLITIK)
     "geo_count",       # sembol: jeopolitik işaretli haber sayısı
-    "mkt_score",       # piyasa: BIST100+GLOBAL decay sentiment ortalaması
+    "mkt_score",       # piyasa: BIST100 decay sentiment ortalaması
     "mkt_geo",         # piyasa: GLOBAL/FED/BIST100 jeopolitik haber toplamı
     "risk_off",        # rejim kapısı: 1 = XU100 < EMA200
 ]
@@ -58,7 +59,7 @@ META_FEATURES = [
 _LOG_FIELDS = ["timestamp", "symbol"] + META_FEATURES
 
 # Piyasa-düzeyi varlık adları (analyst-engine entity tespitiyle hizalı)
-_MARKET_ENTITIES = ("BIST100", "GLOBAL")
+_MARKET_ENTITIES = ("BIST100",)   # "GLOBAL" küresel piyasa değil, eşleşmeyen haber kutusu
 _GEO_ENTITIES    = ("BIST100", "GLOBAL", "FED")
 
 
@@ -194,7 +195,7 @@ def _load_joined() -> tuple[np.ndarray, np.ndarray, int]:
     with open(META_LOG_FILE, "r", encoding="utf-8") as f:
         for r in csv.DictReader(f):
             key = (r.get("symbol"), r.get("timestamp", "")[:10])
-            if key not in outcomes:
+            if key[1] < META_NEWS_SINCE or key not in outcomes:
                 continue
             try:
                 X.append([float(r.get(k, 0) or 0) for k in META_FEATURES])

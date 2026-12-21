@@ -77,6 +77,46 @@ namespace MarketSentinel.Api.Controllers
         }
 
         /// <summary>
+        /// Borsa haberlerinin tonu — TEK KAYNAK (Bugün, Sembol, piyasa yorumu).
+        /// Yalnız BIST-100 ve BIST şirketleriyle ilgili haberler sayılır; hiçbir
+        /// varlıkla eşleşmeyen "GLOBAL" kutusu (hava durumu, magazin, adliye)
+        /// dahil DEĞİLDİR. Başka kaynaktan tekrar gelen haber (yenilik &lt; 0,5)
+        /// ikinci kez sayılmaz. Puan bir SAYIMDIR: 50 + 50·(olumlu−olumsuz)/toplam.
+        /// 21.12.2026'ya kadar puanın yarısı 681 alakasız haberden, yarısı 4
+        /// başlıktan geliyordu.
+        /// </summary>
+        [HttpGet("tone")]
+        public async Task<IActionResult> GetTone([FromQuery] int hours = 48)
+        {
+            const int enAz = 10;   // bunun altında tek başlık puanı 5+ oynatır
+            hours = Math.Clamp(hours, 1, 168);
+            var since = DateTime.UtcNow.AddHours(-hours);
+
+            var sayim = await _context.MarketSignals
+                .Where(s => s.CreatedAt >= since && s.Novelty >= 0.5
+                            && (s.AssetType == "BIST" || s.Entity == "BIST100"))
+                .GroupBy(s => s.SentimentLabel)
+                .Select(g => new { g.Key, N = g.Count() })
+                .ToDictionaryAsync(x => x.Key, x => x.N);
+
+            var olumlu = sayim.GetValueOrDefault("BULLISH");
+            var olumsuz = sayim.GetValueOrDefault("BEARISH");
+            var toplam = sayim.Values.Sum();
+            int? puan = toplam < enAz ? null
+                : (int)Math.Round(50 + 50.0 * (olumlu - olumsuz) / toplam, MidpointRounding.AwayFromZero);
+            var etiket = puan switch
+            {
+                null  => "yeterli haber yok",
+                <= 35 => "Olumsuz",
+                <= 45 => "Biraz olumsuz",
+                <= 54 => "Dengeli",
+                <= 64 => "Biraz olumlu",
+                _     => "Olumlu",
+            };
+            return Ok(new { hours, puan, etiket, toplam, olumlu, olumsuz, yansiz = toplam - olumlu - olumsuz });
+        }
+
+        /// <summary>
         /// Son N saatteki haberleri her sembol için aggregate eder.
         /// Oracle bu endpoint'i kullanır — eski "limit=100" yöntemi global haberlerle
         /// dolup BIST haberlerini pencereden atıyordu. Burada zaman penceresi sabit.
@@ -114,8 +154,8 @@ namespace MarketSentinel.Api.Controllers
                     .GroupBy(r => r.Entity)
                     .Select(g =>
                     {
-                        // Zaman-decay: yeni haber daha ağır. half-life = 24 saat.
-                        // weight = exp(-Δsaat / 24)
+                        // Zaman-decay: yeni haber daha ağır. weight = exp(-Δsaat / 24),
+                        // yani 24 saatte 1/e'ye iner (yarılanma ≈ 16,6 saat).
                         var items = g.Select(r =>
                         {
                             var hoursAgo = (now - r.CreatedAt).TotalHours;

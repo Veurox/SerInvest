@@ -1,6 +1,6 @@
 // =============================================================================
 // Kadran — 0-100 arası tek bir değeri bölgeleriyle birlikte gösterir.
-// Kullanım: piyasa ruh hali (korku ↔ açgözlülük).
+// Kullanım: borsa haberlerinin tonu (olumsuz ↔ olumlu).
 //
 // NEDEN KADRAN
 // "37" tek başına bir şey söylemiyor: iyi mi kötü mü, nereye yakın? Kadran
@@ -21,11 +21,12 @@ export interface GaugeBolge {
 }
 
 const VARSAYILAN: GaugeBolge[] = [
-  { bit: 25,  renk: 'var(--u-down)', ad: 'Aşırı korku' },
-  { bit: 45,  renk: 'var(--u-down)', ad: 'Korku' },
-  { bit: 55,  renk: 'var(--u-flat)', ad: 'Nötr' },
-  { bit: 75,  renk: 'var(--u-up)',   ad: 'İyimser' },
-  { bit: 100, renk: 'var(--u-up)',   ad: 'Açgözlülük' },
+  // Sınırlar core-api SignalsController.GetTone ile AYNI
+  { bit: 35,  renk: 'var(--u-down)', ad: 'Olumsuz' },
+  { bit: 45,  renk: 'var(--u-down)', ad: 'Biraz olumsuz' },
+  { bit: 54,  renk: 'var(--u-flat)', ad: 'Dengeli' },
+  { bit: 64,  renk: 'var(--u-up)',   ad: 'Biraz olumlu' },
+  { bit: 100, renk: 'var(--u-up)',   ad: 'Olumlu' },
 ]
 
 const YAY = 220                       // derece
