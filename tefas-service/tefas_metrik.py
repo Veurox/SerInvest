@@ -54,6 +54,10 @@ ASGARI_RISK_GOZLEM = 60
 # olabilir). Silinmez, işaretlenir.
 BAYATLIK_SINIRI_GUN = 7
 
+# Alım satımı durmuş fon: bu kadar gözlem boyunca pay ve kişi sayısı AYNI.
+DURMA_GOZLEM = 15
+DURMA_ASGARI_KISI = 100
+
 ISLEM_GUNU = 252          # yıllıklaştırma
 ESIK_KATEGORI = "107"     # Para Piyasası — kıyas eşiği (PLAN_TEFAS.md §4)
 
@@ -152,6 +156,41 @@ def risk_olcumleri(seri, referans: datetime.date) -> dict:
     return {"oynaklik": oynaklik, "max_dusus": max_dusus, "gozlem": n}
 
 
+def islem_durmasi(satirlar: list[dict]) -> dict | None:
+    """
+    Alım satımı durdurulmuş fonu tanır: pay adedi VE yatırımcı sayısı uzun süre
+    hiç kıpırdamamış (21.12.2026).
+
+    SPK 17.09.2026'da yedi şirketin fonlarını tasfiyeye aldı. Fiyatları TEFAS'ta
+    yayımlanmaya devam ediyor: kimi -%99,9 yazıldı, kimi 1 yıllık getiride ilk
+    sıralarda duruyordu. Tablo ikisini de alınabilir fon gibi gösteriyordu.
+
+    Özel fonlar ve az yatırımcılı fonlar dışarıda: tek müşterili fonda pay
+    adedinin aylarca sabit kalması olağandır.
+
+    Döner: {"bas", "bit", "suruyor"} — en uzun duruş; yoksa None.
+    """
+    if not satirlar or "ÖZEL FON" in (satirlar[-1].get("unvan") or "").upper():
+        return None
+    en_uzun, bas = None, 0
+    for i in range(1, len(satirlar) + 1):
+        ayni = i < len(satirlar) and all(
+            satirlar[i].get(a) is not None and satirlar[i].get(a) == satirlar[bas].get(a)
+            for a in ("pay_sayisi", "kisi_sayisi"))
+        if ayni:
+            continue
+        n = i - bas
+        if (n >= DURMA_GOZLEM and (satirlar[bas].get("kisi_sayisi") or 0) >= DURMA_ASGARI_KISI
+                and (en_uzun is None or n > en_uzun[0])):
+            en_uzun = (n, bas, i - 1)
+        bas = i
+    if en_uzun is None:
+        return None
+    _, b, s = en_uzun
+    return {"bas": satirlar[b]["event_ts"][:10], "bit": satirlar[s]["event_ts"][:10],
+            "suruyor": s == len(satirlar) - 1}
+
+
 def fon_olcumleri(satirlar: list[dict], referans: datetime.date) -> dict | None:
     """
     Tek fonun bütün ölçümleri. Kullanılabilir hiç gözlem yoksa None.
@@ -186,6 +225,7 @@ def fon_olcumleri(satirlar: list[dict], referans: datetime.date) -> dict | None:
         "kisi_sayisi": son.get("kisi_sayisi"),
     }
     olcum["bayat"] = olcum["bayat_gun"] > BAYATLIK_SINIRI_GUN
+    olcum["durma"] = islem_durmasi(gecerli)
 
     for ad, gun in DONEMLER.items():
         d = donem_getirisi(seri, referans, gun)
@@ -194,6 +234,11 @@ def fon_olcumleri(satirlar: list[dict], referans: datetime.date) -> dict | None:
 
     olcum.update(risk_olcumleri(seri, referans))
     return olcum
+
+
+def _havuzda(f: dict) -> bool:
+    """Akran sırasına ve eşiğe giren fon: yaşıyor ve alınıp satılabiliyor."""
+    return not f["bayat"] and f.get("durma") is None
 
 
 def _medyan(degerler: list[float]) -> float | None:
@@ -251,7 +296,7 @@ def tarama(satirlar: list[dict], referans: datetime.date,
         esik[ad] = _medyan([f[f"getiri_{ad}"] for f in fonlar
                             if f["kategori_kod"] == esik_kategori
                             and f[f"getiri_{ad}"] is not None
-                            and not f["bayat"]])
+                            and _havuzda(f)])
 
     # Akran sırası: KATEGORİ İÇİNDE. Hisse fonunu para piyasası fonuyla
     # sıralamak anlamsız — farklı risk, farklı iş.
@@ -260,14 +305,14 @@ def tarama(satirlar: list[dict], referans: datetime.date,
         for f in fonlar:
             v = f[f"getiri_{ad}"]
             # Bayat fonlar havuza GİRMEZ: serisi aylar önce bitmiş bir fon
-            # yaşayanların sırasını bozar.
-            if v is not None and not f["bayat"]:
+            # yaşayanların sırasını bozar. Alım satımı durdurulmuş fon da öyle.
+            if v is not None and _havuzda(f):
                 havuz.setdefault(f["kategori_kod"], []).append(v)
         for f in fonlar:
             v = f[f"getiri_{ad}"]
             akranlar = havuz.get(f["kategori_kod"], [])
             f[f"akran_{ad}"] = (_yuzdelik(v, akranlar)
-                                if v is not None and not f["bayat"] else None)
+                                if v is not None and _havuzda(f) else None)
             f[f"akran_n_{ad}"] = len(akranlar)
             f[f"esik_farki_{ad}"] = (v - esik[ad]
                                      if v is not None and esik[ad] is not None
@@ -289,7 +334,7 @@ def tarama(satirlar: list[dict], referans: datetime.date,
         f["risk_duzeltilmis_1y"] = (
             (g - e) / o
             if (g is not None and e is not None and o is not None and o > 0
-                and not f["bayat"])
+                and _havuzda(f))
             else None
         )
 

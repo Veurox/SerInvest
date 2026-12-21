@@ -84,3 +84,6 @@ export const downloadCsv = (headers: string[], rows: (string | number | null | u
   a.href = url; a.download = filename; a.click()
   URL.revokeObjectURL(url)
 }
+
+/** ISO gün → 21.12.2026 */
+export const gunYaz = (iso: string): string => iso.slice(0, 10).split('-').reverse().join('.')

@@ -13,10 +13,31 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { API } from './api'
 import type { Bar } from './bars'
 
-interface Cevap { symbol?: string; points?: Bar[]; error?: string }
+interface Cevap {
+  symbol?: string; points?: Bar[]; error?: string
+  change_pct?: number | null; base?: number | null
+  base_date?: string | null; short_history?: boolean
+}
+
+/**
+ * Dönem değişimi ARKA UÇTAN gelir (21.12.2026). Eskiden her grafik kendi ilk
+ * barından hesaplıyordu; günün ilk barı açılıştır, gece boşluğu kayboluyordu:
+ * tabandan açılan ASTOR "1 gün %0,00" görünüyordu (gerçek -%9,99).
+ */
+export interface DonemDegisimi {
+  /** Yüzde (-9.99); taban bilinmiyorsa null. */
+  yuzde: number | null
+  /** Değişimin ölçüldüğü fiyat ve günü. */
+  taban: number | null
+  tabanGun: string | null
+  /** Sembolün geçmişi seçilen dönemden kısa — taban ilk işlem günü. */
+  kisaGecmis: boolean
+}
+const DEGISIM_YOK: DonemDegisimi = { yuzde: null, taban: null, tabanGun: null, kisaGecmis: false }
 
 export interface GrafikVerisi {
   bars: Bar[]
+  degisim: DonemDegisimi
   yukleniyor: boolean
   hata: string | null
 }
@@ -30,7 +51,7 @@ const BOS: Bar[] = []
 export function useGrafikVerisi(sembol: string, tf: string,
                                 onYuklendi?: (bars: Bar[]) => void): GrafikVerisi {
   const anahtar = `${sembol}:${tf}`
-  const [sonuc, setSonuc] = useState<{ anahtar: string; bars: Bar[]; hata: string | null } | null>(null)
+  const [sonuc, setSonuc] = useState<{ anahtar: string; bars: Bar[]; degisim: DonemDegisimi; hata: string | null } | null>(null)
   const cb = useRef(onYuklendi)
   useLayoutEffect(() => { cb.current = onYuklendi })
 
@@ -41,19 +62,22 @@ export function useGrafikVerisi(sembol: string, tf: string,
       .then((j: Cevap) => {
         if (dur) return
         if (j.error || !j.points?.length) {
-          setSonuc({ anahtar, bars: BOS, hata: j.error || 'veri yok' })
+          setSonuc({ anahtar, bars: BOS, degisim: DEGISIM_YOK, hata: j.error || 'veri yok' })
         } else {
-          setSonuc({ anahtar, bars: j.points, hata: null })
+          setSonuc({ anahtar, bars: j.points, hata: null, degisim: {
+            yuzde: j.change_pct ?? null, taban: j.base ?? null,
+            tabanGun: j.base_date ?? null, kisaGecmis: !!j.short_history } })
           cb.current?.(j.points)
         }
       })
-      .catch(e => { if (!dur) setSonuc({ anahtar, bars: BOS, hata: String(e) }) })
+      .catch(e => { if (!dur) setSonuc({ anahtar, bars: BOS, degisim: DEGISIM_YOK, hata: String(e) }) })
     return () => { dur = true }
   }, [anahtar, sembol, tf])
 
   const guncel = sonuc?.anahtar === anahtar ? sonuc : null
   return {
     bars: guncel ? guncel.bars : (sonuc?.bars ?? BOS),
+    degisim: guncel ? guncel.degisim : (sonuc?.degisim ?? DEGISIM_YOK),
     yukleniyor: guncel == null,
     hata: guncel?.hata ?? null,
   }

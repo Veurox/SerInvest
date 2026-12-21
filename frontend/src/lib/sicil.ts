@@ -33,7 +33,7 @@ export interface SicilSatiri {
   confidence: number
   close: number
   evaluated: boolean
-  /** 'UP' (hedefe değdi) | 'DOWN' (stopa değdi) | 'NEUTRAL' (ikisi de olmadı) | '' */
+  /** 'UP' (hedefe değdi ya da süre sonunda +%2 üstü) | 'DOWN' (tersi) | 'NEUTRAL' (yatay) | '' */
   outcome: string
   target?: number | null
   stop?: number | null
@@ -49,9 +49,9 @@ export type Sonuc = 'hedef' | 'stop' | 'ortada' | 'bekliyor'
  * bağımsız — hem şerit hem lejant hem ekran okuyucu aynısını kullanıyor.
  */
 export const SONUC_AD: Record<Sonuc, string> = {
-  hedef:    'hedefe değdi',
-  stop:     'stopa değdi',
-  ortada:   'ikisine de değmedi',
+  hedef:    'kazançla bitti',
+  stop:     'zararla bitti',
+  ortada:   'yatay bitti',
   bekliyor: 'sonucu bekleniyor',
 }
 
@@ -71,7 +71,7 @@ export interface Sicil {
   hedefe: number
   stopa: number
   ortada: number
-  /** Hedef ya da stopa değmiş olanlar — isabetin paydası */
+  /** Kazançla ya da zararla bitenler — isabetin paydası */
   yonlu: number
   /** İsabet oranı (0–1); yönlü sonuç yoksa null */
   isabet: number | null
@@ -173,7 +173,7 @@ export function sicilYorumu(
 
   if (sicil.yonlu === 0) {
     return {
-      metin: 'Henüz hedefe ya da stopa değmiş bir çağrı yok — ölçülecek sonuç yok.',
+      metin: 'Henüz kazançla ya da zararla bitmiş bir çağrı yok — ölçülecek sonuç yok.',
       ayirt: false, alt, ust, nEtkin,
     }
   }

@@ -158,6 +158,103 @@ def _score_ebitda_margin(margin):
     return -2
 
 
+# ── Yahoo'nun birim ve para birimi tuzakları (21.12.2026) ────────────────────
+# Hepsi 83 hissede bilançodan yeniden hesaplanarak bulundu; docs/PLAN_2026-10 §4ı.
+
+# Yahoo oranı ile bilançodan kurulan oran bu kattan fazla ayrışırsa ikisi
+# çelişiyor sayılır. 1,6: çeyreklik gecikme ve enflasyon muhasebesi farkı buna
+# sığıyor, YKBNK'nin 532 / 5,3'ü sığmıyor.
+CELISKI_KATI = 1.6
+
+
+def borc_ozkaynak(ham: float | None) -> float | None:
+    """
+    Yahoo debtToEquity'yi HER ZAMAN yüzde verir (9,77 = %9,77 = 0,0977 kat).
+    Eskiden yalnız 20'den büyükler 100'e bölünüyordu: az borçlu şirket (TUPRS
+    9,77 · ASTOR 19,5) "9,8 kat borçlu" sayılıp en düşük puanı alıyordu.
+    """
+    return None if ham is None else ham / 100.0
+
+
+def _celisiyor(a: float, b: float) -> bool:
+    return b <= 0 or max(a / b, b / a) > CELISKI_KATI
+
+
+def pd_dd(yahoo: float | None, piyasa_degeri: float | None, ozkaynak: float | None,
+          kur: float | None, ayni_para: bool) -> float | None:
+    """
+    PD/DD. Bilançosu dövizle olan şirkette Yahoo bazen lira fiyatı döviz defter
+    değerine bölüyor (THYAO 20,2 → 0,39 · ENKAI 53,0 → 1,03). Bilançoyla
+    çelişirse kurla çevrilmiş hesap; lirada çelişirse hangisi doğru bilinmez → None.
+    """
+    hesap = (piyasa_degeri / (ozkaynak * kur)
+             if piyasa_degeri and ozkaynak and ozkaynak > 0 and kur else None)
+    if yahoo is None or yahoo <= 0:
+        return yahoo
+    if hesap is None:
+        return yahoo if ayni_para else None
+    if not _celisiyor(yahoo, hesap):
+        return yahoo
+    return None if ayni_para else hesap
+
+
+def fiyat_kazanc(yahoo: float | None, piyasa_degeri: float | None,
+                 yillik_kar: float | None, kur: float | None) -> float | None:
+    """
+    F/K. Yahoo'nun hisse başı kârı bazı hisselerde bozuk (YKBNK 0,06 ₺ → F/K 532;
+    son dört çeyreğin kârıyla 5,3). Bilançoyla çelişiyorsa None: ekranda "—",
+    skorda yok sayılır. Yanlış sayı, eksik sayıdan kötüdür.
+    """
+    if yahoo is None or yahoo <= 0 or not (piyasa_degeri and yillik_kar and kur):
+        return yahoo
+    return None if _celisiyor(yahoo, piyasa_degeri / (yillik_kar * kur)) else yahoo
+
+
+def zararda(eps: float | None, yillik_kar: float | None) -> bool:
+    """Yahoo zarar edenin F/K'sını hiç vermez; "veri yok" ile karışmasın."""
+    return eps is not None and eps < 0 and (yillik_kar is None or yillik_kar < 0)
+
+
+def _bilanco(ticker) -> tuple[float | None, float | None]:
+    """(son dört çeyreğin net kârı, son özkaynak) — bilanço para biriminde."""
+    kar = oz = None
+    try:
+        q = ticker.quarterly_income_stmt
+        ni = q.loc["Net Income"].dropna() if q is not None and "Net Income" in q.index else []
+        kar = float(sum(ni[:4])) if len(ni) >= 4 else None
+    except Exception as e:
+        print(f"    çeyreklik kâr okunamadı: {e}")
+    try:
+        b = ticker.quarterly_balance_sheet
+        ad = next((a for a in ("Common Stock Equity", "Stockholders Equity")
+                   if b is not None and a in b.index), None)
+        e = b.loc[ad].dropna() if ad else []
+        oz = float(e.iloc[0]) if len(e) else None
+    except Exception as e:
+        print(f"    özkaynak okunamadı: {e}")
+    return kar, oz
+
+
+_KUR: dict[str, tuple[float, float]] = {}
+
+
+def kur_al(para: str | None) -> float | None:
+    """1 birim `para` kaç lira. TRY → 1. Günde birkaç kez değişmesi önemsiz."""
+    if not para or para == "TRY":
+        return 1.0
+    c = _KUR.get(para)
+    if c and time.time() - c[0] < 3600:
+        return c[1]
+    try:
+        v = safe(yf.Ticker(f"{para}TRY=X").history(period="5d")["Close"].dropna().iloc[-1])
+    except Exception as e:
+        print(f"    {para}/TRY okunamadı: {e}")
+        return None
+    if v:
+        _KUR[para] = (time.time(), v)
+    return v
+
+
 def compute_fundamental_score(pe, pb, roe, de, rev_growth, earn_growth, div_yield,
                                net_debt_ebitda=None, ebitda_margin=None) -> float:
     """
@@ -259,9 +356,7 @@ def fetch_fundamentals(symbol: str, yf_sym: str) -> dict | None:
         pb       = safe(info.get("priceToBook"))
         roe      = safe(info.get("returnOnEquity"))   # oran (0.15 = %15)
         de       = safe(info.get("debtToEquity"))
-        # yfinance BIST için debtToEquity bazen 100x döndürür
-        if de is not None and de > 20:
-            de /= 100
+        de = borc_ozkaynak(de)
 
         rev_g    = safe(info.get("revenueGrowth"))    # oran (0.20 = %20)
         earn_g   = safe(info.get("earningsGrowth"))
@@ -300,9 +395,22 @@ def fetch_fundamentals(symbol: str, yf_sym: str) -> dict | None:
         if fw52h and fw52l and cur_p and (fw52h - fw52l) > 0:
             pos52w = round((cur_p - fw52l) / (fw52h - fw52l), 4)
 
-        # Temel skor (FAVÖK verileriyle güçlendirildi)
+        # F/K ve PD/DD bilançoyla çapraz kontrol edilir (yalnız BIST).
+        yillik_kar = None
+        if yf_sym.endswith(".IS"):
+            yillik_kar, ozkaynak = _bilanco(ticker)
+            para = info.get("financialCurrency") or "TRY"
+            kur = kur_al(para)
+            pe = fiyat_kazanc(pe, mkt_cap, yillik_kar, kur)
+            pb = pd_dd(pb, mkt_cap, ozkaynak, kur, para == "TRY")
+
+        # Temel skor (FAVÖK verileriyle güçlendirildi). Zarar edenin F/K'sı -1
+        # verilir ki _score_pe'nin "zarar" kuralı işlesin; temettü skorda orana
+        # çevrilir (Yahoo yüzde veriyor: 6,6 = %6,6).
         fscore = compute_fundamental_score(
-            pe, pb, roe, de, rev_g, earn_g, div_y,
+            -1.0 if zararda(eps, yillik_kar) else pe,
+            pb, roe, de, rev_g, earn_g,
+            None if div_y is None else div_y / 100.0,
             net_debt_ebitda=net_debt_ebitda,
             ebitda_margin=ebitda_margin,
         )

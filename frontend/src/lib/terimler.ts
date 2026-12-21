@@ -218,7 +218,7 @@ export const TERIMLER: Record<string, Terim> = {
     baslik: 'F/K — Fiyat / Kazanç',
     ozet: 'Hissenin fiyatı, şirketin bir yıllık kârının kaç katı.',
     nasil: '10 ise "şirket bu kâr hızıyla kendini 10 yılda çıkarır" gibi düşünülür. Hep aynı sektörle karşılaştırılır.',
-    uyari: 'Düşük F/K her zaman ucuz demek değildir — piyasa kârın düşeceğini düşünüyor olabilir.',
+    uyari: 'Düşük F/K her zaman ucuz demek değildir — piyasa kârın düşeceğini düşünüyor olabilir. "—" görünüyorsa şirket zarar ediyor ya da kaynaklar birbiriyle çelişiyordur.',
   },
   pddd: {
     baslik: 'PD/DD — Piyasa Değeri / Defter Değeri',

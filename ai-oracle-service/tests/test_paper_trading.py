@@ -24,13 +24,14 @@ def test_trade_key_identifies_same_trade():
 def test_trade_key_distinguishes_different_trades():
     base = {"entry_date": "2026-07-01T10:00:00", "symbol": "BIMAS", "exit_date": "2026-07-11T18:00:00"}
     assert pt._trade_key(base) != pt._trade_key(dict(base, symbol="EREGL"))
-    assert pt._trade_key(base) != pt._trade_key(dict(base, exit_date="2026-07-12T18:00:00"))
+    # Bir pozisyon yalnız bir kez kapanır: çıkış saati kimliğe girmez (21.12.2026).
+    assert pt._trade_key(base) == pt._trade_key(dict(base, exit_date="2026-07-12T18:00:00"))
     assert pt._trade_key(base) != pt._trade_key(dict(base, entry_date="2026-07-02T10:00:00"))
 
 
 def test_trade_key_survives_missing_fields():
     """Eksik alanlı satır çökertmemeli (bozuk CSV satırı okunabilir)."""
-    assert pt._trade_key({}) == ("", "", "")
+    assert pt._trade_key({}) == ("", "")
 
 
 def test_append_trade_is_idempotent(tmp_path, monkeypatch):
@@ -501,3 +502,22 @@ def test_son_kapanmis_gun_hafta_sonu_cumaya_doner():
     assert pt.son_kapanmis_gun(cmt) == "2026-10-16"
     assert pt.son_kapanmis_gun(pzt_seans) == "2026-10-16"   # cuma emri pazartesi geçerli
     assert pt.son_kapanmis_gun(pzt_aksam) == "2026-10-19"
+
+
+# ── boşlukla açılan gün (21.12.2026) ─────────────────────────────────────────
+
+def test_stopun_altinda_acilan_gun_acilistan_satilir():
+    """TCELL 01.09: stop 98,78 · gün 96,x'te açıldı · defterde 98,78 yazıyordu."""
+    b = {**_bar("2026-07-02", 94, 90), "open": 93.0}
+    assert pt._scan_barrier_exit(dict(POS), [b]) == (93.0, "SL", "2026-07-02")
+
+
+def test_hedefin_ustunde_acilan_gun_acilistan_satilir():
+    b = {**_bar("2026-07-02", 118, 90), "open": 115.0}
+    # Açılış hedefi geçmiş: o gün stopa da değse işlem açılışta bitmiştir.
+    assert pt._scan_barrier_exit(dict(POS), [b]) == (115.0, "TP", "2026-07-02")
+
+
+def test_bariyerler_arasinda_acilan_gun_bariyer_fiyatindan():
+    b = {**_bar("2026-07-02", 101, 94), "open": 100.0}
+    assert pt._scan_barrier_exit(dict(POS), [b]) == (95.0, "SL", "2026-07-02")

@@ -21,7 +21,7 @@ import { useConfig } from '../../lib/useConfig'
 import { PriceChart, type CrosshairInfo, type Overlay } from '../charts/PriceChart'
 import type { Bar } from '../../lib/bars'
 import type { OracleAnalysis } from '../../lib/types'
-import { yuzde } from '../../lib/format'
+import { gunYaz, yuzde } from '../../lib/format'
 
 const DILIMLER = ['1D', '1W', '1M', '3M', '1Y'] as const
 type Dilim = typeof DILIMLER[number]
@@ -60,7 +60,7 @@ export function PriceBarriers({
   // olmaması da sessiz bir bayatlama riskiydi; ref ikisini birden çözüyor.
   // onBarlar hook içinde ref'te tutulur: satır içi lambda geçilse de istek
   // yinelenmez (eskiden burada elle yapılıyordu).
-  const { bars: barlar, yukleniyor, hata } = useGrafikVerisi(sembol, dilim, onBarlar)
+  const { bars: barlar, degisim: donem, yukleniyor, hata } = useGrafikVerisi(sembol, dilim, onBarlar)
 
   // Sembol ya da dilim değişince imleç okuması temizlenir (render sırasında).
   const anahtar = `${sembol}:${dilim}`
@@ -75,9 +75,7 @@ export function PriceBarriers({
   const stop  = alim ? analiz?.shortTermStop ?? null : null
   const giris = alim ? analiz?.priceAtAnalysis ?? null : null
 
-  const ilk = barlar.length ? barlar[0].c : null
-  const son = barlar.length ? barlar[barlar.length - 1].c : null
-  const degisim = son != null && ilk ? ((son - ilk) / ilk) * 100 : null
+  const degisim = donem.yuzde
 
   const katmanlar = useMemo<Overlay[]>(() => {
     const o: Overlay[] = []
@@ -108,11 +106,14 @@ export function PriceBarriers({
           </span>
         ) : (
           <span className="u-sub">
-            {DILIM_AD[dilim]} içinde{' '}
+            {donem.kisaGecmis && donem.tabanGun ? `${gunYaz(donem.tabanGun)} tarihinden beri` : `${DILIM_AD[dilim]} içinde`}{' '}
             {degisim == null ? '—' : (
               <b className={`u-num ${degisim >= 0 ? 'u-up' : 'u-down'}`}>
                 {yuzde(degisim, 2, true)}
               </b>
+            )}
+            {dilim === '1Y' && degisim != null && (
+              <span title="Dağıtılan temettüler getiriye eklenmiştir; yalnız fiyata bakan uygulamalarda yüzde daha düşük görünür."> (temettü dahil)</span>
             )}
           </span>
         )}

@@ -699,6 +699,34 @@ def i15_recipe_matches(now) -> dict:
     return _ok("I15", t, f"kod, şampiyon ve kalibratör aynı tarif ({kod})")
 
 
+def i16_paper_ledger_balances(now) -> dict:
+    """
+    Deneme portföyünün defteri nakdiyle tutuyor mu (iki defter de).
+
+    21.12.2026: işlem dosyasında 9 mükerrer ve 2 sahte (eski bir testin canlı
+    dosyaya yazdığı) satır vardı. Ekran "55 işlem, %34,5 kazanma" diyordu; gerçek
+    44'tü. Nakit doğruydu, kimse ikisini karşılaştırmamıştı.
+      sermaye + Σ net K/Z − açık pozisyonların maliyeti = nakit
+    """
+    import paper_trading as pt
+    t = "I16 · Deneme portföyü defteri nakdiyle tutuyor"
+    sorun = []
+    for ad, book in (("ana", "main"), ("gölge", "shadow")):
+        st = pt.load_state(book)
+        rows = pt._read_trades(limit=10**6, book=book)
+        net = sum(float(r.get("net_pnl") or 0) for r in rows)
+        acik = sum(p["shares"] * p["entry_price"] + (p.get("entry_cost") or 0.0)
+                   for p in st.get("positions", {}).values())
+        fark = st["initial_capital"] + net - acik - st["cash"]
+        if len(rows) != st.get("n_trades", 0):
+            sorun.append(f"{ad}: dosyada {len(rows)} işlem, sayaçta {st.get('n_trades', 0)}")
+        if abs(fark) > 5:                       # satır başına kuruş yuvarlaması
+            sorun.append(f"{ad}: {fark:+.2f} ₺ açıklanamıyor")
+    if sorun:
+        return _fail("I16", t, "; ".join(sorun))
+    return _ok("I16", t, "iki defterde de işlem sayısı ve nakit tutuyor")
+
+
 CHECKS = [i1_date_basis, i2_train_serve_skew, i3_tier_matches_confidence,
           i4_thresholds_from_config, i5_coverage_envelope, i6_calibrator_sane,
           i7_prediction_schema, i8_no_duplicates, i9_promotion_balance,
@@ -706,7 +734,8 @@ CHECKS = [i1_date_basis, i2_train_serve_skew, i3_tier_matches_confidence,
           i12_calibrator_matches_reality,
           i13_no_within_day_constant_feature,
           i14_predictions_from_closed_bars,
-          i15_recipe_matches]
+          i15_recipe_matches,
+          i16_paper_ledger_balances]
 
 
 
@@ -799,6 +828,9 @@ ACTIONS: dict[tuple[str, str], str] = {
                      "çevrilen olasılıklarla devam etmekten iyidir.",
     ("I15", "WARN"): "Kod yeni tarifte, şampiyon eskisinde. Pazar terfi sınavı yeni tarifle rakip "
                      "eğitir; geçerse şampiyon değişir. Acil değil.",
+
+    ("I16", "FAIL"): "İşlem dosyasında mükerrer, eksik ya da sahte satır var; kazanma oranı "
+                     "ve ortalamalar yanlış okunuyor. Nakit doğru olabilir — geliştiriciye bildirin.",
 
     ("I13", "FAIL"): "Bir özellik modele bilgi taşımıyor ama gün kimliği sızdırıyor; "
                      "başarı ölçümleri OLDUĞUNDAN İYİ görünebilir. Geliştiriciye "

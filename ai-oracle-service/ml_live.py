@@ -330,7 +330,7 @@ def rejim_hesapla(close: pd.Series) -> dict:
     return {
         "regime": "RISK_ON" if risk_on else "RISK_OFF",
         "xu100": round(last, 2), "ema": round(e, 2),
-        "detail": f"XU100 {last:,.0f} {'≥' if risk_on else '<'} EMA{REGIME_EMA_SPAN} {e:,.0f}",
+        "detail": f"XU100 {bicim.tamsayi(last)} {'≥' if risk_on else '<'} EMA{REGIME_EMA_SPAN} {bicim.tamsayi(e)}",
     }
 
 
@@ -351,11 +351,11 @@ def _explain(model, X: pd.DataFrame, feat: dict) -> tuple[list, list]:
         tr  = FEAT_TR.get(name, name)
         val = feat.get(name)
         try:
-            vs = f"{float(val):.2f}"
+            vs = bicim.sayi(float(val), 2)
         except Exception:
             vs = str(val)
         yon = "yukarı" if c >= 0 else "aşağı"
-        txt = f"{tr}: {vs} (model etkisi {'+' if c >= 0 else '−'}{abs(c):.2f}, {yon} yönde)"
+        txt = f"{tr}: {vs} (model etkisi {'+' if c >= 0 else '−'}{bicim.sayi(abs(c), 2)}, {yon} yönde)"
         (drivers if c >= 0 else risks).append(txt)
     return drivers, risks
 
@@ -406,17 +406,18 @@ def _paper_bars(df: pd.DataFrame, n: int = 40) -> list[dict]:
         c = recent[name]
         return c.iloc[:, 0] if hasattr(c, "columns") else c.squeeze()
 
-    _h, _l, _c = _col("High"), _col("Low"), _col("Close")
+    _o, _h, _l, _c = _col("Open"), _col("High"), _col("Low"), _col("Close")
     return [
-        {"date": d.strftime("%Y-%m-%d"), "high": float(hv), "low": float(lv), "close": float(cv)}
-        for d, hv, lv, cv in zip(recent.index, _h, _l, _c)
+        {"date": d.strftime("%Y-%m-%d"), "open": float(ov) if pd.notna(ov) else None,
+         "high": float(hv), "low": float(lv), "close": float(cv)}
+        for d, ov, hv, lv, cv in zip(recent.index, _o, _h, _l, _c)
         if pd.notna(hv) and pd.notna(lv) and pd.notna(cv)
     ]
 
 
 def analyze_symbol(model, sym: str, yf_sym: str, snap: tuple,
                    model_feat: dict | None = None,
-                   live_acc: float = 0.0, regime: dict | None = None,
+                   live_acc: str = "", regime: dict | None = None,
                    cal=None, news_map: dict | None = None, meta_model=None,
                    risk_allowed: set[str] | None = None):
     """
@@ -500,6 +501,9 @@ def analyze_symbol(model, sym: str, yf_sym: str, snap: tuple,
     if is_buy and pos > 0 and pm is not None:
         pos = round(pos * meta.size_multiplier(pm), 4)
     drivers, risks = _explain(model, X, feat)
+    # R = riske edilen tutar = stop mesafesi. `ev` ATR biriminde tutulur (skor,
+    # günlük); ekrana R diye ATR sayısı yazılıyordu, iki katı görünüyordu.
+    ev_r = f"{bicim.sayi(ev / SL_ATR_MULT, 2, isaret=True)}R"
 
     bias = "YÜKSELİŞ" if is_buy else "YATAY"
     conf_word = "yüksek" if p >= 0.66 else "orta" if p >= 0.55 else "düşük"
@@ -510,7 +514,7 @@ def analyze_symbol(model, sym: str, yf_sym: str, snap: tuple,
     if cal is not None:
         reasoning += (
             f" Kalibre olasılık {bicim.oran_yuzde(p_cal, 0)}, işlem başına "
-            f"beklenen değer {bicim.sayi(ev, 2, isaret=True)}R (maliyet dahil)."
+            f"beklenen değer {ev_r} (maliyet dahil)."
         )
     if gated:
         reasoning += (
@@ -520,12 +524,12 @@ def analyze_symbol(model, sym: str, yf_sym: str, snap: tuple,
         risks = [f"Rejim: {regime.get('detail', 'XU100 EMA200 altında')} — düşen piyasada yeni alım askıda"] + (risks or [])
     if ev_gated:
         reasoning += (
-            f" Model sinyali ALIM'dı; EV kapısı iptal etti (kalibre %{p_cal*100:.0f} "
-            f"olasılıkla beklenen değer {bicim.sayi(ev, 2, isaret=True)}R ≤ 0 — "
+            f" Model sinyali ALIM'dı; EV kapısı iptal etti (kalibre {bicim.oran_yuzde(p_cal, 0)} "
+            f"olasılıkla beklenen değer {ev_r} ≤ 0 — "
             f"maliyet sonrası kazanç beklenmiyor)."
         )
         risks = [f"EV kapısı: kalibre olasılık {bicim.oran_yuzde(p_cal, 0)} → "
-                 f"beklenen değer {bicim.sayi(ev, 2, isaret=True)}R ≤ 0"] + (risks or [])
+                 f"beklenen değer {ev_r} ≤ 0"] + (risks or [])
     if risk_gated:
         reasoning += (
             " Model sinyali ALIM'dı; risk filtresi eledi — bu hisse bugünün "
@@ -549,9 +553,8 @@ def analyze_symbol(model, sym: str, yf_sym: str, snap: tuple,
         f"(10g triple-barrier, R:R {bicim.sayi(rr)})",
         "Saf teknik sinyal — haber/temel/makro karışımı yok.",
     ]
-    if live_acc > 0:
-        # Ekranda Türkçe arayüzün ortasında görünüyor — biçim oradan (bicim.py).
-        watches.append(f"Model AL isabeti (10g, canlı): {bicim.oran_yuzde(live_acc)}")
+    if live_acc:
+        watches.append(live_acc)
     if not is_buy:
         watches.append("Eşik altı (NÖTR) — pozisyon açılmaz, mevcut pozisyonlar bariyerle yönetilir.")
 
@@ -705,7 +708,7 @@ def _run_ml_cycle_locked(model_holder: list):
         print(f"[ml cycle] rejim: RISK_ON ({regime.get('detail')})")
 
     universe = load_universe()
-    live_acc = get_live_accuracy()
+    live_acc = canli_isabet_metni()
 
     # Faz 2: isotonic kalibratör (walk-forward sonrası oluşur; yoksa kimlik fallback)
     cal = load_calibrator()
@@ -1033,7 +1036,7 @@ def geriye_donuk_doldur(model, gunler: list[str] | None = None, yaz: bool = True
 
     universe = load_universe()
     cal = load_calibrator()
-    live_acc = get_live_accuracy()
+    live_acc = canli_isabet_metni()
     bas = (datetime.date.fromisoformat(gunler[0])
            - datetime.timedelta(days=3 * 365 + 30)).isoformat()
     ctx = fetch_context(period="5y")
@@ -1724,15 +1727,25 @@ def rebuild_ml_stats() -> dict:
     return stats
 
 
-def get_live_accuracy() -> float:
-    """AL precision (10g). Yoksa 0."""
-    if ML_STATS_FILE.exists():
-        try:
-            s = json.loads(ML_STATS_FILE.read_text())
-            return float(s.get("al_precision") or 0.0)
-        except Exception:
-            pass
-    return 0.0
+def sampiyon_karnesi() -> dict | None:
+    """Şu anki modelin canlı AL karnesi: {"n", "dogru"}; henüz yoksa None."""
+    try:
+        c = json.loads(ML_STATS_FILE.read_text(encoding="utf-8")).get("champion") or {}
+        n = int(c.get("al_evaluated") or 0)
+        return {"n": n, "dogru": int(c.get("al_correct") or 0)} if n else None
+    except Exception:
+        return None
+
+
+def canli_isabet_metni() -> str:
+    """
+    Analiz metnindeki canlı isabet cümlesi — yalnız ŞU ANKİ modelin karnesi.
+
+    21.12.2026'ya kadar bütün modellerin toplamı yazılıyordu: "%43,9" emekli
+    modellerden geliyordu, çalışan modelin 15 AL'inin hiçbiri tutmamıştı.
+    """
+    k = sampiyon_karnesi()
+    return f"Bu modelin canlı AL isabeti (10 gün): {k['n']} sinyalden {k['dogru']} doğru" if k else ""
 
 
 def now_iso() -> str:

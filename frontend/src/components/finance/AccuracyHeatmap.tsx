@@ -22,7 +22,7 @@ interface AccuracyHeatmapProps {
   topN?: number       // en aktif kaç sembolü göster
 }
 
-export function AccuracyHeatmap({ rows, days = 30, topN = 15 }: AccuracyHeatmapProps) {
+export function AccuracyHeatmap({ rows: hepsi, days = 30, topN = 15 }: AccuracyHeatmapProps) {
   // Tarih aralığı oluştur (bugünden geriye N gün)
   const today = new Date()
   today.setUTCHours(0, 0, 0, 0)
@@ -32,6 +32,10 @@ export function AccuracyHeatmap({ rows, days = 30, topN = 15 }: AccuracyHeatmapP
     d.setUTCDate(d.getUTCDate() - i)
     dateList.push(d)
   }
+
+  // Yalnız gösterilen gün aralığı: seçim ve isabet de o pencereden hesaplanır.
+  const ilkGun = dateList[0].toISOString().slice(0, 10)
+  const rows = hepsi.filter(r => (r.timestamp ?? '').slice(0, 10) >= ilkGun)
 
   // Sembol başına aktivite say (en aktif top N)
   const symActivity = new Map<string, number>()

@@ -20,6 +20,7 @@ import threading
 
 import yfinance as yf
 
+import bicim
 import infra
 
 # ── Cache ────────────────────────────────────────────────────────────────────
@@ -141,7 +142,7 @@ def _compose(regime: dict, br: dict, volc: dict, news: dict, ai: dict) -> dict:
         elif chg5 < -1.5: score -= 0.5
     reg_txt = (
         f"Endeks tarafında {regime.get('detail', 'rejim verisi yok')}. "
-        + (f"Son 5 işlem gününde XU100 %{abs(chg5):.1f} {'yükseldi' if chg5 >= 0 else 'geriledi'}. " if chg5 is not None else "")
+        + (f"Son 5 işlem gününde XU100 {bicim.yuzde(abs(chg5), 1)} {'yükseldi' if chg5 >= 0 else 'geriledi'}. " if chg5 is not None else "")
         + ("Trend filtresi yeni alımlara izin veriyor." if risk_on
            else "Trend filtresi devrede: model düşen piyasada yeni alım açmaz, mevcut pozisyonlar bariyerle yönetilir."
            if regime.get("regime") == "RISK_OFF" else "")

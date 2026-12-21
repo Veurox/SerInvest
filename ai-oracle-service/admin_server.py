@@ -42,8 +42,11 @@ from ml.config import (
     FEATURE_NAMES,
     ML_DIR,
     PREDICTION_LOG,
+    SL_ATR_MULT,
+    TP_ATR_MULT,
     TRAIN_CACHE,
 )
+from ml.labels import clamp_atr_pct
 
 VALIDATION_SUMMARY = ML_DIR / "validation_summary.json"
 
@@ -587,11 +590,23 @@ def _admin_make_app():
             return jsonify({"rows": [], "summary": {}})
         symbol_filter = (request.args.get("symbol") or "").upper().strip()
         try:
-            limit = max(50, min(2000, int(request.args.get("limit", 200))))
+            limit = max(50, min(50000, int(request.args.get("limit", 200))))
         except Exception:
             limit = 200
 
         _ACT = {"UP": "BUY", "DOWN": "SELL", "NEUTRAL": "NEUTRAL"}
+
+        def _bitis(parts: list, atr) -> str | None:
+            """Tahmin nasıl bitti: 'hedef' | 'stop' | 'sure'; bilinmiyorsa None.
+            UP/DOWN bunu söylemez — UP'ların yarısı hedefe değmeden, süre
+            sonunda %2'den fazla artıda kapandı (21.12.2026)."""
+            try:
+                cikis, a = float(parts[2]), clamp_atr_pct(float(atr))
+            except (IndexError, TypeError, ValueError):
+                return None
+            if abs(cikis - TP_ATR_MULT * a) < 3e-4:
+                return "hedef"
+            return "stop" if abs(cikis + SL_ATR_MULT * a) < 3e-4 else "sure"
         try:
             rows = []
             gunluk_getiri: list[tuple[str, str, float]] = []   # (gün, yön, getiri)
@@ -632,6 +647,7 @@ def _admin_make_app():
                         "stop":       round(float(r.get("stop", 0) or 0), 2) or None,
                         "exit_price": exit_px,          # 10 işlem günü sonundaki fiyat
                         "outcome":    (parts[0].strip() if parts else ""),   # UP / DOWN / NEUTRAL
+                        "bitis":      _bitis(parts, r.get("atr_pct")),
                     })
 
             evaluated_rows = [r for r in rows if r["evaluated"]]
@@ -731,6 +747,8 @@ def _admin_make_app():
                 "buy_accuracy":     round(len(buy_correct)/len(buy_rows), 4) if buy_rows else None,
                 "sell_accuracy":    None,
                 "buy_n":            len(buy_rows),
+                # Yukarıdaki isabet BÜTÜN modellerin toplamı; şu ankini ayrıca söyle.
+                "sampiyon":         None if symbol_filter else ml_live.sampiyon_karnesi(),
                 "sell_n":           0,
                 "top_symbols":      sym_acc[:8],
                 "worst_symbols":    sym_acc[-5:] if len(sym_acc) >= 5 else [],
@@ -847,7 +865,7 @@ def _admin_make_app():
             SABIT_POZISYON_PCT,
             COVERAGE_TARGET, RISK_FILTER_DECISION_DATE, RISK_FILTER_MIN_SYMBOLS,
             RISK_FILTER_ON, RISK_FILTER_TOP_PCT,
-            SL_ATR_MULT, STRONG_BUY_P, TP_ATR_MULT, TRANSACTION_COST_PCT,
+            STRONG_BUY_P, TRANSACTION_COST_PCT,
         )
         from config import CYCLE_MIN
         import ml.monitoring as monitoring

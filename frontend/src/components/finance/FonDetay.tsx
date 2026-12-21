@@ -40,10 +40,12 @@ interface Seri {
   bulunamadi?: boolean
 }
 
+// Günler fon tablosundakiyle (tefas_metrik.DONEMLER) AYNI. 1Y burada 400 gündü;
+// aynı fonun "1 yıllık" değişimi tabloda başka, detayda başka çıkıyordu.
 const GUN_SECENEK = [
-  { g: 90, ad: '3A' },
-  { g: 180, ad: '6A' },
-  { g: 400, ad: '1Y' },
+  { g: 91, ad: '3A' },
+  { g: 182, ad: '6A' },
+  { g: 365, ad: '1Y' },
   { g: 2000, ad: 'Tümü' },
 ] as const
 
@@ -64,8 +66,13 @@ const degisim = (dizi: (number | null)[]): number | null => {
   return (g[g.length - 1] / g[0] - 1) * 100
 }
 
-export function FonDetay({ kod, onKapat }: { kod: string; onKapat: () => void }) {
-  const [gun, setGun] = useState<number>(400)
+export function FonDetay({ kod, referans, onKapat }: {
+  kod: string
+  /** Tablonun günü — dönem oradan geriye sayılır ki iki yerde aynı getiri çıksın. */
+  referans: string | null
+  onKapat: () => void
+}) {
+  const [gun, setGun] = useState<number>(365)
   // Sonuç, hangi istekten geldiğini (anahtar) taşır: yükleniyor/hata durumu
   // efekt içinde elle sıfırlanmaz, anahtardan TÜRETİLİR. Yeni dönem yüklenirken
   // önceki seri ekranda kalır (eskiden de öyleydi), hata ise yalnız güncel
@@ -79,7 +86,7 @@ export function FonDetay({ kod, onKapat }: { kod: string; onKapat: () => void })
 
   useEffect(() => {
     let dur = false
-    fetch(`${API}/fon/seri/${encodeURIComponent(kod)}?gun=${gun}`)
+    fetch(`${API}/fon/seri/${encodeURIComponent(kod)}?gun=${gun + 15}`)
       .then(r => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
       .then((j: Seri) => {
         if (dur) return
@@ -92,7 +99,17 @@ export function FonDetay({ kod, onKapat }: { kod: string; onKapat: () => void })
 
   // `seri`ye bağlanıyor, `seri?.nokta ?? []` ifadesine değil: ikincisi her
   // render'da yeni bir dizi kimliği üretiyor ve aşağıdaki memo boşa çalışıyordu.
-  const nokta = useMemo(() => seri?.nokta ?? [], [seri])
+  // Seri, dönem başındaki (o gün fiyat yoksa ondan önceki son) günden başlar —
+  // tablodaki getirinin tabanı da odur. Bu yüzden 15 gün fazladan istenir.
+  const nokta = useMemo(() => {
+    const hepsi = seri?.nokta ?? []
+    if (!hepsi.length) return hepsi
+    const kesim = new Date(Date.parse(`${referans ?? hepsi[hepsi.length - 1].t}T00:00:00Z`) - gun * 86400_000)
+      .toISOString().slice(0, 10)
+    let i = 0
+    while (i + 1 < hepsi.length && hepsi[i + 1].t <= kesim) i++
+    return i ? hepsi.slice(i) : hepsi
+  }, [seri, gun, referans])
 
   // PriceChart OHLC bekliyor; fonun yalnız pay fiyatı var — dördü de aynı.
   //

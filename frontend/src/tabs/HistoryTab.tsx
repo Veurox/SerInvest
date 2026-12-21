@@ -10,6 +10,12 @@ import type { PredRow, PredSummary } from '../lib/types'
 import { downloadCsv, oranYuzde } from '../lib/format'
 import { vh } from '../lib/olcek'
 
+// Bütün kayıt istenir: son 500 istenirken hepsi "bekliyor" çıkıyor, ekran
+// binlerce sonuç varken "henüz sonuçlanan tahmin yok" diyordu (21.12.2026).
+const HEPSI = 50000
+/** Alttaki tabloda gösterilen en yeni satır sayısı (süzgeçten SONRA). */
+const TABLO_SATIR = 500
+
 export function HistoryTab() {
   const [data, setData]       = useState<{ rows: PredRow[]; summary: PredSummary } | null>(null)
   const [loading, setLoading] = useState(false)
@@ -25,8 +31,8 @@ export function HistoryTab() {
     setError('')
     try {
       const url = sym
-        ? `${ADMIN}/prediction-log?symbol=${encodeURIComponent(sym)}&limit=500`
-        : `${ADMIN}/prediction-log?limit=500`
+        ? `${ADMIN}/prediction-log?symbol=${encodeURIComponent(sym)}&limit=${HEPSI}`
+        : `${ADMIN}/prediction-log?limit=${HEPSI}`
       const r = await adminFetch(url)
       if (r.status === 401) {
         setError('Admin API anahtarı gerekli — Yönetim sekmesinden girin')
@@ -50,7 +56,7 @@ export function HistoryTab() {
 
   // Filtre + Sıralama uygulanmış rows
   // Filtre uygulanmış satırlar; sıralamayı DataTable yapar.
-  const filteredRows = (() => {
+  const eslesen = (() => {
     if (!data?.rows) return []
     let rows = data.rows
     if (filterRec) rows = rows.filter(r => r.predicted === filterRec)
@@ -58,6 +64,7 @@ export function HistoryTab() {
     // sembol filtresi backend'de uygulandı (filterSym → fetchData)
     return rows
   })()
+  const filteredRows = eslesen.slice(0, TABLO_SATIR)
 
   return (
     <div className="ui2" style={{ minHeight: '100%', padding: 'var(--u-s4) var(--u-s5) var(--u-s5)' }}>
@@ -161,14 +168,15 @@ export function HistoryTab() {
           <div className="kpi-strip">
             <KPI label="Toplam Tahmin" value={data.summary.total} tone="neutral" icon="Σ" />
             <KPI label="Değerlendirildi" value={data.summary.evaluated} sub={`${data.summary.pending} bekliyor`} tone="info" icon="✓" />
-            <KPI label="AL İsabeti (10g)"
+            <KPI label="AL İsabeti — bugüne kadarki bütün modeller"
               value={oranYuzde(data.summary.accuracy, 1)}
-              sub={data.summary.directional != null ? `${data.summary.correct}/${data.summary.directional} yönsel` : undefined}
+              sub={data.summary.directional != null ? `${data.summary.correct}/${data.summary.directional}`
+                + (data.summary.sampiyon ? ` · şu anki model: ${data.summary.sampiyon.dogru}/${data.summary.sampiyon.n}` : '') : undefined}
               tone={data.summary.accuracy == null ? 'neutral' : data.summary.accuracy >= 0.5 ? 'profit' : 'warning'}
               icon={<Icon name="target" size={14} />} />
-            <KPI label="AL Sinyali"
-              value={data.summary.buy_n ?? 0}
-              sub={data.summary.neutral_outcomes != null ? `${data.summary.neutral_outcomes} kararsız sonuç` : undefined}
+            <KPI label="Sonuçlanan AL Sinyali"
+              value={(data.summary.buy_n ?? 0) + (data.summary.neutral_outcomes ?? 0)}
+              sub={data.summary.neutral_outcomes != null ? `${data.summary.neutral_outcomes} tanesi yatay bitti, isabete girmez` : undefined}
               tone="accent" icon="▲" />
           </div>
 

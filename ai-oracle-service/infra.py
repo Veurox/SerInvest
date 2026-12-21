@@ -103,12 +103,12 @@ def send_syslog(msg: str, level: str = "INFO"):
     if not _ensure_channel():
         return
 
-    # ml v3 canlı AL precision (10g) — yoksa 0. Eski accuracy_stats_v2 artık okunmuyor.
+    # Şu anki modelin canlı AL precision'ı (10g) — yoksa 0. Eski accuracy_stats_v2 artık okunmuyor.
     acc = 0.0
     try:
         if ML_LIVE_STATS.exists():
             stats = json.loads(ML_LIVE_STATS.read_text())
-            acc = float(stats.get("al_precision") or 0.0)
+            acc = float((stats.get("champion") or {}).get("al_precision") or 0.0)
     except Exception:
         pass
 

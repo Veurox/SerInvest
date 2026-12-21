@@ -18,7 +18,7 @@ import { DataTable, type Column, EmptyState, Icon } from '../ui'
 import { FonDetay } from './FonDetay'
 import { API } from '../../lib/api'
 import { vh } from '../../lib/olcek'
-import { downloadCsv, fmt, yuzde, oranYuzde } from '../../lib/format'
+import { downloadCsv, fmt, gunYaz, yuzde, oranYuzde } from '../../lib/format'
 
 type Donem = '1a' | '3a' | '1y'
 
@@ -37,6 +37,8 @@ interface Fon {
   gozlem: number
   bayat: boolean
   bayat_gun: number
+  /** Alım satımı durdurulmuş (tasfiye): duruşun ilk ve son günü. */
+  durma?: { bas: string; bit: string; suruyor: boolean } | null
   buyukluk: number | null
   kisi_sayisi: number | null
   oynaklik: number | null
@@ -139,6 +141,12 @@ export function FundScreener({ q }: { q: string }) {
             <span title={`Son veri ${f.bayat_gun} gün önce — fon kapanmış ya da birleşmiş olabilir`}
                   style={{ marginLeft: 5, fontSize: 'var(--text-2xs)', fontWeight: 700,
                            color: 'var(--warning)' }}>bayat</span>
+          )}
+          {f.durma && (
+            <span title={`Alım satımı ${gunYaz(f.durma.bas)} – ${f.durma.suruyor ? 'bugün' : gunYaz(f.durma.bit)} arasında durmuş. `
+                       + 'Tasfiyeye alınmış olabilir; getirisi alınabilir bir fonun getirisi gibi okunmamalı.'}
+                  style={{ marginLeft: 5, fontSize: 'var(--text-2xs)', fontWeight: 700,
+                           color: 'var(--loss)' }}>alım satımı durduruldu</span>
           )}
           <span style={{ color: 'var(--text-muted)', fontSize: 'var(--text-2xs)', marginLeft: 6 }}>
             {f.unvan.replace(/\s*\(.*$/, '')}
@@ -322,7 +330,7 @@ export function FundScreener({ q }: { q: string }) {
         activeKey={secili}
       />
 
-      {secili && <FonDetay kod={secili} onKapat={() => setSecili(null)} />}
+      {secili && <FonDetay kod={secili} referans={data.referans} onKapat={() => setSecili(null)} />}
 
       <div style={{ marginTop: 'var(--space-2)', fontSize: 10.5, color: 'var(--text-muted)' }}>
         {data.referans} tarihli veriyle · {rows.length}/{data.adet} fon gösteriliyor ·

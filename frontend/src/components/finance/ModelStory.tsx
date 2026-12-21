@@ -206,7 +206,7 @@ export function ModelStory() {
             <div style={{ fontSize: 10.5, color: 'var(--text-muted)', lineHeight: 1.55, marginTop: 4 }}>
               Fiyat <b style={{ color: 'var(--profit)' }}>hedefe</b> önce değerse başarılı,{' '}
               <b style={{ color: 'var(--loss)' }}>stopa</b> önce değerse başarısız. Hiçbirine değmeden
-              {' '}{id.horizon} gün dolarsa kararsız. Bariyerler hissenin kendi oynaklığına (ATR) göre ölçeklenir —
+              {' '}{id.horizon} gün dolarsa sondaki fiyata bakılır (±%2 arası kararsız). Bariyerler hissenin kendi oynaklığına (ATR) göre ölçeklenir —
               sakin hissede dar, oynak hissede geniş.
             </div>
           </div>

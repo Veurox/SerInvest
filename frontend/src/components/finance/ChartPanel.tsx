@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { yuzde } from '../../lib/format'
+import { gunYaz, yuzde } from '../../lib/format'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 type Timeframe = '1H' | '1D' | '1W' | '1M' | '3M' | '1Y' | '5Y'
@@ -23,6 +23,11 @@ interface ChartPayload {
   first?: number | null
   last?: number | null
   change_pct?: number | null
+  /** Değişimin tabanı: dönem başındaki kapanış ve günü. */
+  base?: number | null
+  base_date?: string | null
+  /** Sembolün geçmişi dönemden kısa — taban ilk işlem günü. */
+  short_history?: boolean
   fetched_at?: number
   error?: string
 }
@@ -150,7 +155,7 @@ export function ChartPanel({
       })),
     ]
     return all.map(({ payload, color, isPrimary }) => {
-      const first = payload.points[0]?.c ?? 1
+      const first = payload.base ?? payload.points[0]?.c ?? 1
       const norm = payload.points.map(pt => ({
         t: pt.t,
         raw: pt.c,
@@ -290,7 +295,8 @@ export function ChartPanel({
               }}>
                 {yuzde(data.change_pct, 2, true)}
                 <span style={{ color: 'var(--text-muted)', fontWeight: 500, marginLeft: 6 }}>
-                  ({TF_LABEL[tf]})
+                  ({data.short_history && data.base_date ? `${gunYaz(data.base_date)} tarihinden beri` : TF_LABEL[tf]}
+                  {(tf === '1Y' || tf === '5Y') && <span title="Dağıtılan temettüler getiriye eklenmiştir; yalnız fiyata bakan uygulamalarda yüzde daha düşük görünür."> · temettü dahil</span>})
                 </span>
               </span>
             )}

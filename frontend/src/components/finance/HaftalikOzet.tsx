@@ -213,8 +213,8 @@ export function HaftalikOzet() {
               ? 'Bu hafta vadesi dolan tahmin yok (tahminler 20 gün sonra yargılanır).'
               : t.vade.al.n === 0
                 ? <>Vadesi dolan tahminlerin {t.vade.degerlendirilen} tanesi değerlendirildi; aralarında alım önerisi yoktu.</>
-                : <>Alım önerilerinden <b>{t.vade.al.hedef}</b> hedefe ulaştı, <b>{t.vade.al.stop}</b> zarar
-                    kesti{t.vade.al.ortada > 0 && <>, {t.vade.al.ortada} ikisine de değmedi</>}.
+                : <>Alım önerilerinden <b>{t.vade.al.hedef}</b> tanesi kazançla, <b>{t.vade.al.stop}</b> tanesi zararla
+                    bitti{t.vade.al.ortada > 0 && <>, {t.vade.al.ortada} tanesi yatay</>}.
                     {t.vade.al.ort_getiri != null && <> Ortalama sonuç <b>{oranYuzde(t.vade.al.ort_getiri, 1, true)}</b>.</>}</>}
             {t.vade.geciken > 0 && <> <span style={{ color: 'var(--u-warn)' }}>{t.vade.geciken} tanesi değerlendirme bekliyor.</span></>}
           </div>

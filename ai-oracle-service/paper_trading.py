@@ -160,7 +160,7 @@ def is_market_open(now: datetime.datetime | None = None) -> bool:
 def _scan_barrier_exit(pos: dict, bars: list) -> tuple | None:
     """
     Pozisyon açıldıktan sonraki SEANS barlarında TP/SL gün-içi vuruldu mu tarar.
-    bars: [{date:'YYYY-MM-DD', high, low, close}, ...] artan sırada.
+    bars: [{date:'YYYY-MM-DD', open, high, low, close}, ...] artan sırada.
 
     Bilgisayar kapalıyken kaçırılan bariyer vuruşlarını yakalar ve çıkışı
     GERÇEK bariyer fiyatından (o anki fiyattan değil) kaydeder → gerçekçi P&L.
@@ -176,7 +176,14 @@ def _scan_barrier_exit(pos: dict, bars: list) -> tuple | None:
         # Giriş günü ve daha öncesi + zaten taranan günler hariç
         if d <= entry_day or d <= last_seen:
             continue
-        hi, lo = b["high"], b["low"]
+        hi, lo, ac = b["high"], b["low"], b.get("open")
+        # BOŞLUK (21.12.2026): gün bariyerin ötesinde AÇILDIYSA işlem açılışta
+        # gerçekleşir. Eskiden bariyer fiyatı yazılıyordu: TCELL 01.09'da en
+        # yüksek 96,75'ti, defterde 98,78'den satış var — o fiyat hiç görülmedi.
+        if ac and stop is not None and ac <= stop:
+            return (float(ac), "SL", d)
+        if ac and target is not None and ac >= target:
+            return (float(ac), "TP", d)
         hit_tp = target is not None and hi >= target
         hit_sl = stop   is not None and lo <= stop
         # Aynı gün ikisi de → günlük bardan sıra bilinemez → muhafazakâr SL
@@ -266,10 +273,15 @@ def set_universe(symbols: list) -> list:
 
 # ── Kapanan işlem kaydı (CSV) ────────────────────────────────────────────────
 def _trade_key(row: dict) -> tuple:
-    """İşlemin kimliği — aynı pozisyonun ikinci kez kaydını yakalamak için."""
-    return (str(row.get("entry_date", ""))[:19],
-            str(row.get("symbol", "")).upper(),
-            str(row.get("exit_date", ""))[:19])
+    """
+    İşlemin kimliği: hangi pozisyon (giriş anı + sembol). Çıkış saati YOK.
+
+    21.12.2026: anahtar çıkışı saniyesine kadar içeriyordu. Stop/hedef çıkışında
+    saat sabit (18:00) olduğu için tutuyordu; süre çıkışında ise yeniden
+    başlatmadan sonraki kapanış birkaç saniye farklıydı ve 9 işlem deftere iki
+    kez yazıldı. Bir pozisyon yalnız bir kez kapanır.
+    """
+    return (str(row.get("entry_date", ""))[:19], str(row.get("symbol", "")).upper())
 
 
 def _append_trade(trade: dict, book: str = "main") -> None:
@@ -280,24 +292,34 @@ def _append_trade(trade: dict, book: str = "main") -> None:
     state (paper_portfolio.json) döngü SONUNDA kaydediliyordu. Arada konteyner
     yeniden başlarsa pozisyon eski JSON'da duruyor → bir sonraki döngüde tekrar
     kapanıyor → aynı işlem CSV'ye İKİ KEZ yazılıyordu (BIMAS/EREGL vakası).
-    Artık aynı (giriş, sembol, çıkış) üçlüsü varsa satır atlanır.
+    Aynı pozisyon zaten kayıtlıysa eski satırın YERİNE yazılır: kaydedilecek
+    nakit bu son kapanıştan hesaplandı, defter onunla tutmalı.
     """
     _, tf = _paths(book)
     with _LOCK:
         try:
+            satir = {k: trade.get(k, "") for k in _TRADE_FIELDS}
             if tf.exists():
-                key = _trade_key(trade)
-                with open(tf, "r", encoding="utf-8") as f:
-                    for r in csv.DictReader(f):
-                        if _trade_key(r) == key:
-                            print(f"  [Paper] {trade.get('symbol')} işlemi zaten kayıtlı — atlandı (mükerrer koruma)")
-                            return
+                with open(tf, "r", encoding="utf-8", newline="") as f:
+                    eski = list(csv.DictReader(f))
+                kalan = [r for r in eski if _trade_key(r) != _trade_key(trade)]
+                if len(kalan) != len(eski):
+                    print(f"  [Paper] {trade.get('symbol')} işlemi zaten kayıtlı — son hâliyle değiştirildi")
+                    gecici = tf.with_suffix(".tmp")
+                    with open(gecici, "w", newline="", encoding="utf-8") as f:
+                        w = csv.DictWriter(f, fieldnames=_TRADE_FIELDS, extrasaction="ignore")
+                        w.writeheader()
+                        w.writerows([*kalan, satir])
+                        f.flush()
+                        os.fsync(f.fileno())
+                    os.replace(gecici, tf)
+                    return
             write_header = not tf.exists()
             with open(tf, "a", newline="", encoding="utf-8") as f:
                 w = csv.DictWriter(f, fieldnames=_TRADE_FIELDS)
                 if write_header:
                     w.writeheader()
-                w.writerow({k: trade.get(k, "") for k in _TRADE_FIELDS})
+                w.writerow(satir)
                 f.flush()
                 os.fsync(f.fileno())
         except Exception as e:

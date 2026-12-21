@@ -305,3 +305,46 @@ def test_oynaklik_sifirken_bolme_yapilmaz():
     by = {f["kod"]: f for f in t["fonlar"]}
     assert by["SABIT"]["oynaklik"] == pytest.approx(0.0, abs=1e-12)
     assert by["SABIT"]["risk_duzeltilmis_1y"] is None
+
+
+# ── alım satımı durdurulan fon (21.12.2026) ──────────────────────────────────
+
+def _payli(kod, n, donuk_bas=None, donuk_bit=None, kisi=5000, unvan=None, artis=0.001):
+    """n günlük seri; [donuk_bas, donuk_bit] aralığında pay ve kişi sabit."""
+    out = _gunluk(kod, REF - datetime.timedelta(days=n - 1), n, gunluk_artis=artis)
+    for i, s in enumerate(out):
+        j = min(max(i, 0), donuk_bas) if donuk_bas is not None and i <= (donuk_bit or n) else i
+        s["pay_sayisi"], s["kisi_sayisi"] = 1_000_000 + j, kisi + j
+        if unvan:
+            s["unvan"] = unvan
+    return out
+
+
+def test_donuk_fon_taninir():
+    d = M.islem_durmasi(_payli("DUR", 60, donuk_bas=30))
+    assert d["suruyor"] and d["bit"] == REF.isoformat()
+    # Tasfiye ödemesi başlayınca pay adedi yeniden değişir; fon hâlâ işaretli.
+    d = M.islem_durmasi(_payli("PTO", 60, donuk_bas=20, donuk_bit=45))
+    assert d is not None and not d["suruyor"]
+
+
+def test_yasayan_ve_ozel_fon_donuk_sayilmaz():
+    assert M.islem_durmasi(_payli("CAN", 60)) is None
+    assert M.islem_durmasi(_payli("KIS", 60, donuk_bas=55)) is None        # 5 gün
+    assert M.islem_durmasi(_payli("OZL", 60, donuk_bas=0, unvan="X ÖZEL FON")) is None
+    assert M.islem_durmasi(_payli("AZK", 60, donuk_bas=0, kisi=2)) is None
+    # Pay bilgisi hiç gelmemişse "donuk" denmez.
+    assert M.islem_durmasi(_gunluk("YOK", REF - datetime.timedelta(days=59), 60)) is None
+
+
+def test_donuk_fon_akran_sirasina_girmez():
+    satirlar = []
+    for i in range(12):
+        satirlar += _payli(f"F{i:02d}", 60, artis=0.001 * (i + 1))
+    satirlar += _payli("DUR", 60, donuk_bas=10, artis=0.05)     # en yüksek getiri
+    t = {f["kod"]: f for f in M.tarama(satirlar, REF)["fonlar"]}
+    assert t["DUR"]["durma"]["suruyor"] and t["DUR"]["akran_1a"] is None
+    assert t["DUR"]["getiri_1a"] is not None                    # sayı gizlenmez
+    assert t["F11"]["akran_1a"] == max(f["akran_1a"] for f in t.values()
+                                       if f["akran_1a"] is not None)
+    assert t["F11"]["akran_n_1a"] == 12

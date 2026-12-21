@@ -77,6 +77,8 @@ export interface PredSummary {
   directional: number; neutral_outcomes: number
   accuracy: number | null; buy_accuracy: number | null; sell_accuracy: number | null
   buy_n: number; sell_n: number
+  /** Yalnız şu anki modelin AL karnesi (accuracy bütün modellerin toplamı). */
+  sampiyon?: { n: number; dogru: number } | null
   top_symbols: { symbol: string; accuracy: number; n: number }[]
   worst_symbols: { symbol: string; accuracy: number; n: number }[]
 }

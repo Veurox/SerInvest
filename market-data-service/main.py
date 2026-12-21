@@ -439,20 +439,67 @@ CHART_TTL_SEC = {
 }
 _CHART_CACHE: dict[tuple[str, str], tuple[float, dict]] = {}
 _CHART_LOCK = threading.Lock()
-# (sembol, gün) → önceki kapanış. Gün içinde değişmez; grafik her yenilendiğinde
-# günlük barlar yeniden indirilmesin.
-_ONCEKI_CACHE: dict[tuple[str, datetime.date], float] = {}
+# (sembol, dönem) → (zaman, günlük barlar). Grafiğin değişim tabanı buradan;
+# geçmiş kapanışlar gün içinde değişmediği için saatte bir indirmek yeter.
+_GUNLUK_CACHE: dict[tuple[str, str], tuple[float, pd.DataFrame]] = {}
+_GUNLUK_TTL_SEC = 3600
+
+# Aralığın takvim karşılığı: "1 ay" = bir ay önceki kapanıştan bugüne.
+DONEM_BASI = {
+    "1D": pd.DateOffset(days=1), "1W": pd.DateOffset(days=7),
+    "1M": pd.DateOffset(months=1), "3M": pd.DateOffset(months=3),
+    "1Y": pd.DateOffset(years=1), "5Y": pd.DateOffset(years=5),
+}
 
 
-def _grafik_tabani(symbol: str, yf_sym: str, gun: datetime.date) -> float | None:
-    """1 günlük grafiğin değişim tabanı: `gun`den önceki kapanış."""
-    k = (symbol, gun)
-    if k not in _ONCEKI_CACHE:
-        v = onceki_kapanis(fetch_ohlcv(yf_sym, period="1mo"), gun)
-        if v is None:
-            return None
-        _ONCEKI_CACHE[k] = v
-    return _ONCEKI_CACHE[k]
+def _gunluk_barlar(symbol: str, yf_sym: str, tf: str) -> pd.DataFrame | None:
+    period = "10y" if tf == "5Y" else "2y"
+    k = (symbol, period)
+    c = _GUNLUK_CACHE.get(k)
+    if c and time.time() - c[0] < _GUNLUK_TTL_SEC:
+        return c[1]
+    df = fetch_ohlcv(yf_sym, period=period)
+    if df is not None:
+        _GUNLUK_CACHE[k] = (time.time(), df)
+    return df
+
+
+def donem_tabani(gunluk: pd.DataFrame | None, son_gun: datetime.date,
+                 tf: str) -> tuple[float, datetime.date] | None:
+    """
+    Dönem değişiminin tabanı: dönem başındaki (o gün seans yoksa ondan önceki
+    son) günlük KAPANIŞ ve günü. O kadar geçmiş yoksa None.
+
+    21.12.2026'ya kadar taban grafiğin ilk barıydı. 1 haftalık ve 1 aylık grafik
+    gün içi barlardan çizildiği için ilk günün açılış boşluğu kayboluyordu:
+    HALKB'nin 1 aylığı -%4,4 yerine -%6,4 görünüyordu.
+    """
+    if gunluk is None or "Close" not in gunluk:
+        return None
+    s = gunluk["Close"].dropna()
+    kesim = (pd.Timestamp(son_gun) - DONEM_BASI[tf]).date()
+    aday = [(float(v), pd.Timestamp(i).date()) for i, v in s.items()
+            if pd.Timestamp(i).date() <= kesim]
+    return aday[-1] if aday else None
+
+
+def _seans_dilimi(yf_sym: str) -> str:
+    """Barın hangi güne ait olduğu borsanın kendi saatine göre okunur."""
+    if yf_sym.endswith(".IS") or yf_sym.endswith("=X"):
+        return "Europe/Istanbul"
+    return "America/New_York"
+
+
+def _guncel_noktayi_ekle(points: list[dict], kapanis: pd.Series) -> None:
+    """Haftalık serinin sonunu en güncel günlük kapanışa getirir (yerinde)."""
+    gun, c = pd.Timestamp(kapanis.index[-1]), safe_float(kapanis.iloc[-1])
+    if c is None:
+        return
+    t = int(gun.timestamp() * 1000)
+    if t - points[-1]["t"] >= 7 * 86400_000:
+        points.append({"t": t, "o": c, "h": c, "l": c, "c": c, "v": None})
+    else:
+        points[-1]["c"], points[-1]["t"] = c, max(t, points[-1]["t"])
 
 
 # Tüm desteklenen semboller (BIST + emtia + döviz + endeksler)
@@ -540,15 +587,36 @@ def chart(symbol: str):
         if tf == "1H" and len(points) > 60:
             points = points[-60:]
 
+        # Taban: dönem başındaki günlük kapanış (donem_tabani). Alınamazsa değişim
+        # BOŞ kalır; ilk bara göre yanlış sayı yazılmaz. 1H'nin tabanı kendi ilk
+        # noktası — orada "bir saat önce" zaten odur.
+        taban = taban_gun = None
+        kisa_gecmis = False
+        if tf == "1H":
+            taban = points[0]["c"] if points else None
+        elif points:
+            gunluk = _gunluk_barlar(symbol, yf_sym, tf)
+            kapanis = gunluk["Close"].dropna() if gunluk is not None else None
+            if tf == "5Y" and kapanis is not None and len(kapanis):
+                # Haftalık seri içinde bulunulan haftayı atlayabiliyor: 21.12'de
+                # 5Y grafiği son fiyat diye 18.12'yi gösteriyordu.
+                _guncel_noktayi_ekle(points, kapanis)
+            # Günlük/haftalık barın damgası UTC gece yarısı, günün kendisidir;
+            # New York'a çevirmek onu bir gün geri atardı (S&P 500, altın).
+            son = pd.Timestamp(points[-1]["t"], unit="ms", tz="UTC")
+            if interval not in ("1d", "1wk"):
+                son = son.tz_convert(_seans_dilimi(yf_sym))
+            t = donem_tabani(gunluk, son.date(), tf)
+            if t:
+                taban, taban_gun = round(t[0], 4), t[1].isoformat()
+            elif kapanis is not None and len(kapanis) and tf != "1D":
+                # Dönem kadar geçmişi yok (yeni halka arz): elindeki ilk kapanış,
+                # ve ekran "5 yıl" yerine bu tarihi yazsın diye işaretli.
+                taban = round(float(kapanis.iloc[0]), 4)
+                taban_gun = pd.Timestamp(kapanis.index[0]).date().isoformat()
+                kisa_gecmis = True
         first_c = points[0]["c"] if points else None
         last_c  = points[-1]["c"] if points else None
-        # 1 GÜN: taban önceki kapanış (günün ilk barı değil — gece boşluğu
-        # kaybolurdu). Diğer aralıklarda ilk noktadan son noktaya. Önceki kapanış
-        # alınamazsa değişim BOŞ kalır; açılışa göre yanlış sayı yazılmaz.
-        prev_close = None
-        if tf == "1D" and points:
-            prev_close = _grafik_tabani(symbol, yf_sym, pd.Timestamp(df.index[-1]).date())
-        taban = prev_close if tf == "1D" else first_c
         change_pct = ((last_c - taban) / taban * 100.0) if (taban and last_c) else None
 
         payload = {
@@ -560,7 +628,9 @@ def chart(symbol: str):
             "points": points,
             "first": first_c,
             "last":  last_c,
-            "prev_close": prev_close,
+            "base": taban,
+            "base_date": taban_gun,
+            "short_history": kisa_gecmis,
             "change_pct": round(change_pct, 4) if change_pct is not None else None,
             "fetched_at": int(now * 1000),
         }

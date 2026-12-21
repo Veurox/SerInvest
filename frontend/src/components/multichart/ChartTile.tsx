@@ -64,7 +64,7 @@ export function ChartTile({
   interactive = true, visibleRange = null, percent = false,
   crosshairAt = null, onSpan, onHoverTime, onFocus,
 }: Props) {
-  const { bars, yukleniyor: loading, hata: err } = useGrafikVerisi(symbol, tf)
+  const { bars, degisim, yukleniyor: loading, hata: err } = useGrafikVerisi(symbol, tf)
   const [picking, setPicking] = useState(false)
   const [hover, setHover] = useState<CrosshairInfo | null>(null)
 
@@ -94,7 +94,7 @@ export function ChartTile({
 
   // Yüzde modunda seri pencerenin başından itibaren % değişime çevrilir.
   // Kullanıcının mum/çizgi seçimi KORUNUR: OHLC'nin dördü de aynı tabana bölünür.
-  const shown = useMemo(() => (percent ? toPercent(bars) : bars), [bars, percent])
+  const shown = useMemo(() => (percent ? toPercent(bars, degisim.taban) : bars), [bars, percent, degisim.taban])
 
   // Başlık okuması: kendi crosshair'i varsa onun zamanı, yoksa komşu hücreden
   // gelen zaman. Değerler HER ZAMAN ham barlardan okunur — yüzde modunda
@@ -105,9 +105,8 @@ export function ChartTile({
     [readTime, bars],
   )
 
-  const first = bars.length ? bars[0].c : null
   const last  = bars.length ? bars[bars.length - 1].c : null
-  const chgPct = last != null && first ? ((last - first) / first) * 100 : null
+  const chgPct = degisim.yuzde
   const up = (chgPct ?? 0) >= 0
 
   const isBuy = !!analysis && analysis.recommendation.includes('ALIM')

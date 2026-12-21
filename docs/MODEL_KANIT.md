@@ -288,7 +288,7 @@ demiyor.
 
 **Sonucun ağırlığı — sapma boyutu değil, kararın İŞARETİNİ değiştiriyor:**
 
-| p | EV (R) | Kelly boyutu |
+| p | EV (ATR katı; R = yarısı) | Kelly boyutu |
 |---|---|---|
 | 0,533 (kalibratörün dediği) | **+0,57** | **%5,55 → pozisyon açılır** |
 | 0,348 (gün düzeyinde gözlenen) | −0,40 | **%0 → hiç açılmaz** |

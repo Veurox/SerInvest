@@ -70,17 +70,18 @@ export const toVolume = (bars: CleanBar[], upColor: string, downColor: string) =
  * sorusu gözle cevaplanamaz. Hepsi pencerenin BAŞINDAN itibaren yüzde değişime
  * çevrilince aynı eksene oturur ve sıralama görünür olur.
  *
- * Taban = ilk barın KAPANIŞI. Açılış değil: seri kapanışlardan kuruluyor ve
- * ilk barın açılışı bazı kaynaklarda eksik geliyor (o zaman taban kayardı).
+ * Taban = `taban` (dönem başındaki kapanış, arka uçtan); verilmezse ilk barın
+ * KAPANIŞI. Taban verildiğinde serinin son değeri başlıktaki dönem değişimiyle
+ * aynı olur.
  * Taban 0 veya geçersizse dönüşüm YAPILMAZ (bölme hatası yerine ham seri) —
  * sessizce bozuk bir grafik çizmektense normalize etmemek dürüsttür.
  *
  * OHLC'nin dördü de aynı tabana bölünür: kullanıcı mum seçtiyse mum kalır.
  * (08/2026 dersi: kullanıcının açık seçimini kod sessizce ezmez.)
  */
-export function toPercent(bars: Bar[]): Bar[] {
+export function toPercent(bars: Bar[], taban?: number | null): Bar[] {
   if (bars.length === 0) return bars
-  const base = Number(bars[0]?.c)
+  const base = Number(taban ?? bars[0]?.c)
   if (!Number.isFinite(base) || base === 0) return bars
   const pct = (v: number | null) => {
     const n = Number(v)

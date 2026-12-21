@@ -249,8 +249,8 @@ export default function ScreenerPage() {
           const color = s >= 0.60 ? 'var(--profit)' : s <= 0.40 ? 'var(--loss)' : 'var(--text-muted)'
           return (
             <b style={{ color }}
-               title="9 temel metrikten ağırlıklı skor (F/K, PD/DD, ROE, borç, büyüme, temettü, FAVÖK). 0.50 = nötr — vasat ya da veri yetersiz.">
-              {s.toFixed(2)}
+               title="9 temel metrikten ağırlıklı skor (F/K, PD/DD, ROE, borç, büyüme, temettü, FAVÖK). 0,50 = nötr — vasat ya da veri yetersiz.">
+              {num(s, 2)}
             </b>
           )
         } },

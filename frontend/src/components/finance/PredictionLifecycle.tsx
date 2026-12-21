@@ -170,7 +170,7 @@ export function PredictionLifecycle({ onPickDay }: { onPickDay?: (date: string) 
             { k: 'Fırında',   v: s.ripening,       c: 'var(--info)',         h: 'henüz olgunlaşmadı' },
             { k: 'Olgun',     v: s.matured_total,  c: 'var(--accent)',       h: 'yargılanabilir yaşta' },
             { k: 'Yargılandı', v: s.evaluated,     c: 'var(--text-primary)', h: 'hüküm yazıldı' },
-            { k: 'İsabet',    v: s.hit_rate != null ? `%${(s.hit_rate * 100).toFixed(0)}` : '—',
+            { k: 'İsabet (tüm modeller)', v: s.hit_rate != null ? `%${(s.hit_rate * 100).toFixed(0)}` : '—',
               c: s.hit_rate != null && s.hit_rate >= 0.5 ? 'var(--profit)' : 'var(--loss)',
               h: `AL sinyalinde kesin hüküm: ${s.buy_correct}/${s.buy_decided}` },
           ].map(x => (
@@ -285,8 +285,8 @@ export function PredictionLifecycle({ onPickDay }: { onPickDay?: (date: string) 
             hüküm günü <b>{dLabel(selected.verdict_date)}</b>
             {selected.evaluated > 0 ? (
               <div style={{ marginTop: 4, color: 'var(--text-secondary)' }}>
-                Yargılandı: {selected.evaluated} · <span className="t-up">hedefe değdi {selected.up}</span> ·{' '}
-                <span className="t-down">stopa değdi {selected.down}</span> · kararsız {selected.neutral}
+                Yargılandı: {selected.evaluated} · <span className="t-up">kazançla bitti {selected.up}</span> ·{' '}
+                <span className="t-down">zararla bitti {selected.down}</span> · yatay {selected.neutral}
                 {selected.hit_rate != null && <> · AL isabeti <b>{oranYuzde(selected.hit_rate, 0)}</b></>}
                 {selected.avg_return != null && <> · ort. getiri <b>{oranYuzde(selected.avg_return, 2, true)}</b></>}
               </div>
