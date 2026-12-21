@@ -33,6 +33,7 @@ import { PriceBarriers, BarWithRef, ContribBars, DotStrip, OutcomeStrip,
          IntervalBar } from '../components/viz'
 import { sicilCikar, sicilYorumu, SONUC_AD,
          type SicilSatiri, type Sonuc } from '../lib/sicil'
+import { genislikSay, yuzdeDegisim } from '../lib/degisim'
 import { TerimTip } from '../components/ui'
 import { AlKarsilastirma, type GetiriKarsilastirma } from '../components/finance/AlKarsilastirma'
 
@@ -140,14 +141,7 @@ export default function SymbolPage() {
 
   const ruh = useMemo(() => ruhHaliHesapla(agg ?? []), [agg])
 
-  const genislik = useMemo(() => {
-    const bist = assets.filter(a => a.assetType === 'BIST'
-      && a.close != null && a.open != null && a.open !== 0)
-    return {
-      artida: bist.filter(a => (a.close as number) > (a.open as number)).length,
-      toplam: bist.length,
-    }
-  }, [assets])
+  const genislik = useMemo(() => genislikSay(assets), [assets])
 
   const basabas = useMemo(() => {
     const { tp_atr_mult: tp, sl_atr_mult: sl } = cfg.model
@@ -240,8 +234,7 @@ export default function SymbolPage() {
     () => sembol ? news.filter(n => n.entity === sembol).slice(0, 4) : [],
     [news, sembol])
 
-  const degisim = varlik?.close != null && varlik?.open
-    ? ((varlik.close - varlik.open) / varlik.open) * 100 : null
+  const degisim = yuzdeDegisim(varlik)
 
   const ondalik = varlik?.assetType === 'FOREX' ? 4 : 2
 

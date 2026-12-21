@@ -309,15 +309,15 @@ export default function App() {
               {
                 symbol: 'USDTRY', label: 'USD/TRY', decimals: 2,
                 close: assets.find(a => a.symbol === 'USDTRY')?.close ?? null,
-                open:  assets.find(a => a.symbol === 'USDTRY')?.open  ?? null,
+                prevClose: assets.find(a => a.symbol === 'USDTRY')?.prevClose ?? null,
               },
               {
                 symbol: 'EURTRY', label: 'EUR/TRY', decimals: 2,
                 close: assets.find(a => a.symbol === 'EURTRY')?.close ?? null,
-                open:  assets.find(a => a.symbol === 'EURTRY')?.open  ?? null,
+                prevClose: assets.find(a => a.symbol === 'EURTRY')?.prevClose ?? null,
               },
               // Gram altın, TL (06.12.2026 kullanıcı isteği): ons ($) × USD/TRY
-              // ÷ 31,1035 g. Açılış da aynı formülle — günlük değişim hem
+              // ÷ 31,1035 g. Önceki kapanış da aynı formülle — günlük değişim hem
               // ons fiyatının hem kurun hareketini içerir, TL yatırımcının
               // gördüğü gibi. İkisinden biri yoksa kalem hiç gösterilmez.
               (() => {
@@ -328,13 +328,13 @@ export default function App() {
                 return {
                   symbol: 'GRAMALTIN', label: 'Gram Altın', decimals: 2, unit: '₺',
                   close: gram(x?.close, u?.close),
-                  open:  gram(x?.open,  u?.open),
+                  prevClose: gram(x?.prevClose, u?.prevClose),
                 }
               })(),
               {
                 symbol: 'BRENTOIL', label: 'Brent', decimals: 2, unit: '$',
                 close: assets.find(a => a.symbol === 'BRENTOIL')?.close ?? null,
-                open:  assets.find(a => a.symbol === 'BRENTOIL')?.open  ?? null,
+                prevClose: assets.find(a => a.symbol === 'BRENTOIL')?.prevClose ?? null,
               },
             ]}
           />

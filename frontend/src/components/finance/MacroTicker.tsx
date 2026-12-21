@@ -1,4 +1,5 @@
 import { DailyChangeBadge } from './DailyChangeBadge'
+import { gunlukDegisim } from '../../lib/degisim'
 
 /**
  * Üst barda her tab'da görünen makro ticker şeridi.
@@ -8,7 +9,7 @@ interface TickerData {
   symbol: string
   label: string
   close: number | null
-  open: number | null
+  prevClose: number | null
   decimals?: number
   unit?: string
 }
@@ -28,7 +29,7 @@ export function MacroTicker({ items }: MacroTickerProps) {
     }}>
       {items.map(t => {
         if (t.close == null) return null
-        const changePct = t.open && t.open > 0 ? (t.close - t.open) / t.open : null
+        const changePct = gunlukDegisim(t)?.oran ?? null
         const dec = t.decimals ?? 2
 
         return (

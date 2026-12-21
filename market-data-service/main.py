@@ -115,6 +115,29 @@ def fetch_ohlcv(yf_symbol: str, period: str = "2y") -> pd.DataFrame | None:
         return None
 
 
+def onceki_kapanis(df: pd.DataFrame | None, gun: datetime.date | None = None) -> float | None:
+    """
+    Günlük barlardan bir önceki işlem gününün kapanışı — günlük değişimin tabanı.
+
+    `gun` verilmezse son barın gününden önceki kapanış; verilirse o günden önceki.
+    21.12.2026'ya kadar ekranlar günlük değişimi AÇILIŞA göre hesaplıyordu: gece
+    boşluğu yok sayılıyordu. Tabandan açılan ASTOR (-%9,99) ekranda %0,00'dı; o gün
+    83 hissenin 12'sinde yön bile yanlıştı.
+
+    Temettü/bölünme düzeltmeli seri (auto_adjust) kullanılır: borsa da hak kullanım
+    günü değişimi düzeltilmiş baz fiyata göre hesaplar.
+    """
+    if df is None or "Close" not in df:
+        return None
+    s = df["Close"].dropna()
+    if s.empty:
+        return None
+    gunler = [pd.Timestamp(i).date() for i in s.index]
+    son = gun or gunler[-1]
+    onceki = [float(v) for g, v in zip(gunler, s) if g < son]
+    return safe_float(onceki[-1]) if onceki else None
+
+
 def calculate_indicators(df: pd.DataFrame) -> dict:
     if df is None or len(df) < 20:
         return {}
@@ -253,6 +276,7 @@ def build_message(symbol: str, asset_type: str, df: pd.DataFrame, ind: dict) -> 
         "timestamp":       datetime.datetime.utcnow().isoformat(),
         "close":           close,
         "open":            safe_float(row.get("Open")),
+        "prev_close":      onceki_kapanis(df),
         "high":            safe_float(row.get("High")),
         "low":             safe_float(row.get("Low")),
         "volume":          safe_float(row.get("Volume")),
@@ -415,6 +439,21 @@ CHART_TTL_SEC = {
 }
 _CHART_CACHE: dict[tuple[str, str], tuple[float, dict]] = {}
 _CHART_LOCK = threading.Lock()
+# (sembol, gün) → önceki kapanış. Gün içinde değişmez; grafik her yenilendiğinde
+# günlük barlar yeniden indirilmesin.
+_ONCEKI_CACHE: dict[tuple[str, datetime.date], float] = {}
+
+
+def _grafik_tabani(symbol: str, yf_sym: str, gun: datetime.date) -> float | None:
+    """1 günlük grafiğin değişim tabanı: `gun`den önceki kapanış."""
+    k = (symbol, gun)
+    if k not in _ONCEKI_CACHE:
+        v = onceki_kapanis(fetch_ohlcv(yf_sym, period="1mo"), gun)
+        if v is None:
+            return None
+        _ONCEKI_CACHE[k] = v
+    return _ONCEKI_CACHE[k]
+
 
 # Tüm desteklenen semboller (BIST + emtia + döviz + endeksler)
 def _all_chart_symbols() -> dict:
@@ -503,7 +542,14 @@ def chart(symbol: str):
 
         first_c = points[0]["c"] if points else None
         last_c  = points[-1]["c"] if points else None
-        change_pct = ((last_c - first_c) / first_c * 100.0) if (first_c and last_c) else None
+        # 1 GÜN: taban önceki kapanış (günün ilk barı değil — gece boşluğu
+        # kaybolurdu). Diğer aralıklarda ilk noktadan son noktaya. Önceki kapanış
+        # alınamazsa değişim BOŞ kalır; açılışa göre yanlış sayı yazılmaz.
+        prev_close = None
+        if tf == "1D" and points:
+            prev_close = _grafik_tabani(symbol, yf_sym, pd.Timestamp(df.index[-1]).date())
+        taban = prev_close if tf == "1D" else first_c
+        change_pct = ((last_c - taban) / taban * 100.0) if (taban and last_c) else None
 
         payload = {
             "symbol": symbol,
@@ -514,6 +560,7 @@ def chart(symbol: str):
             "points": points,
             "first": first_c,
             "last":  last_c,
+            "prev_close": prev_close,
             "change_pct": round(change_pct, 4) if change_pct is not None else None,
             "fetched_at": int(now * 1000),
         }

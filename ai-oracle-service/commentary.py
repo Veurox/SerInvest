@@ -3,7 +3,7 @@ SerInvest — Piyasa Yorumu Motoru (kural-bazlı yerel sentez)
 ============================================================
 Dört gerçek sinyal kaynağını gerekçeli Türkçe piyasa yorumuna dönüştürür:
   1. REJİM      — XU100 vs EMA200 (ml_live.market_regime) + endeks momentumu
-  2. GENİŞLİK   — kaç hisse artıda/ekside (gün-içi open→close) + RSI dağılımı
+  2. GENİŞLİK   — kaç hisse artıda/ekside (önceki kapanışa göre) + RSI dağılımı
   3. HACİM      — XU100 hacmi bugün vs 20 günlük ortalama (yfinance)
   4. HABER      — 24s duyarlılık/olay tipolojisi/jeopolitik (Faz 3 aggregate)
   + AI          — modelin kalibre AL sinyalleri özeti
@@ -36,11 +36,11 @@ _GEO_ENTITIES = ("BIST100", "GLOBAL", "FED")
 # ═════════════════════════════════════════════════════════════════════════════
 
 def _breadth(assets: list) -> dict:
-    """Gün-içi genişlik: artıda/ekside hisse oranı + RSI aşırılıkları."""
+    """Genişlik: önceki kapanışa göre artıda/ekside hisse oranı + RSI aşırılıkları."""
     bist = [a for a in assets if a.get("assetType") == "BIST"
-            and a.get("close") is not None and a.get("open")]
-    up = sum(1 for a in bist if a["close"] > a["open"])
-    down = sum(1 for a in bist if a["close"] < a["open"])
+            and a.get("close") is not None and a.get("prevClose")]
+    up = sum(1 for a in bist if a["close"] > a["prevClose"])
+    down = sum(1 for a in bist if a["close"] < a["prevClose"])
     rsis = [a["rsi"] for a in bist if a.get("rsi") is not None]
     oversold = sum(1 for r in rsis if r < 30)
     overbought = sum(1 for r in rsis if r > 70)

@@ -19,6 +19,10 @@ namespace MarketSentinel.Api.Contracts
         [JsonPropertyName("open")]
         public double? Open { get; set; }
 
+        /// <summary>Önceki işlem gününün kapanışı — günlük değişimin tabanı.</summary>
+        [JsonPropertyName("prev_close")]
+        public double? PrevClose { get; set; }
+
         [JsonPropertyName("high")]
         public double? High { get; set; }
 

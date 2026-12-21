@@ -32,7 +32,12 @@ export const TERIMLER: Record<string, Terim> = {
   acilis: {
     baslik: 'Açılış',
     ozet: 'Seansın ilk işlem fiyatı.',
-    nasil: 'Günün kapanışı açılışın üstündeyse gün yükselişle geçmiş demektir.',
+    nasil: 'Önceki kapanıştan farklı açılırsa arada "boşluk" vardır: gece gelen haber fiyatı seanstan önce değiştirmiş demektir.',
+  },
+  oncekiKapanis: {
+    baslik: 'Önceki Kapanış',
+    ozet: 'Bir önceki işlem gününün son fiyatı.',
+    nasil: 'Günlük yüzde değişim buna göre hesaplanır; borsadaki tavan ve taban sınırları da.',
   },
   gunYuksek: {
     baslik: 'Gün Yükseği',
@@ -57,7 +62,7 @@ export const TERIMLER: Record<string, Terim> = {
   },
   gunYonu: {
     baslik: 'Gün Yönü',
-    ozet: 'Bugünkü fiyatın, günün açılışına göre yukarıda mı aşağıda mı olduğu.',
+    ozet: 'Bugünkü fiyatın, bir önceki günün kapanışına göre yukarıda mı aşağıda mı olduğu.',
     nasil: 'Tek günlük bir fotoğraf; eğilim hakkında pek bir şey söylemez.',
   },
 
@@ -241,7 +246,7 @@ export const TERIMLER: Record<string, Terim> = {
 // anahtar taşımak gerekmiyor ve bir bileşendeki başlık değişirse burada tek
 // satır güncellenip iş bitiyor.
 const ESLESME: Record<string, keyof typeof TERIMLER> = {
-  'açılış': 'acilis',
+  'açılış': 'acilis', 'önceki kapanış': 'oncekiKapanis',
   'gün yüksek': 'gunYuksek', 'günlük yüksek': 'gunYuksek', 'gün yükseği': 'gunYuksek',
   'gün düşük': 'gunDusuk', 'günlük düşük': 'gunDusuk', 'gün düşüğü': 'gunDusuk',
   'g/y': 'gunYuksekDusuk',

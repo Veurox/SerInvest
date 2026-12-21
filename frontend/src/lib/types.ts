@@ -19,6 +19,8 @@ export interface SysLog {
 export interface PriceData {
   id: string; symbol: string; assetType: string
   close: number | null; open: number | null; high: number | null; low: number | null; volume: number | null
+  /** Önceki işlem gününün kapanışı — günlük değişim buradan (lib/degisim.ts). */
+  prevClose?: number | null
   rsi: number | null; macdLine: number | null; macdSignal: number | null; macdHistogram: number | null
   bbUpper: number | null; bbMiddle: number | null; bbLower: number | null
   ema9: number | null; ema20: number | null; ema50: number | null; ema200: number | null

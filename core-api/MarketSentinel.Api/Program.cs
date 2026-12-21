@@ -154,6 +154,8 @@ using (var scope = app.Services.CreateScope())
                 ""SignalStrength"" DOUBLE PRECISION NOT NULL DEFAULT 0,
                 ""RecordedAt""    TIMESTAMPTZ   NOT NULL DEFAULT NOW()
             );
+            -- 21.12.2026: günlük değişimin tabanı (önceki kapanış)
+            ALTER TABLE ""PriceData"" ADD COLUMN IF NOT EXISTS ""PrevClose"" DOUBLE PRECISION;
             CREATE INDEX IF NOT EXISTS idx_pricedata_symbol_recorded
                 ON ""PriceData"" (""Symbol"", ""RecordedAt"");
 

@@ -22,6 +22,7 @@ import { COMPANY_NAMES } from '../lib/companies'
 import { scoreDip, isDipCandidate, type ChartPoint, type DipScore } from '../lib/dipDetector'
 import type { PriceData, OracleAnalysis, FundamentalData } from '../lib/types'
 import { vh } from '../lib/olcek'
+import { yuzdeDegisim } from '../lib/degisim'
 
 type ViewId = 'ai' | 'dip' | 'temel' | 'fon' | 'tum'
 
@@ -131,7 +132,7 @@ export default function ScreenerPage() {
         oracle: oracleBy.get(a.symbol),
         fund: fundBy.get(a.symbol),
         dip: dips.get(a.symbol),
-        chgPct: a.close != null && a.open ? ((a.close - a.open) / a.open) * 100 : null,
+        chgPct: yuzdeDegisim(a),
       }))
       .filter(r => {
         if (view === 'ai')  return r.oracle?.recommendation.includes('ALIM')

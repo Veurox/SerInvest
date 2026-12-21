@@ -16,6 +16,12 @@ namespace MarketSentinel.Api.Models
         // OHLCV
         public double? Close { get; set; }
         public double? Open { get; set; }
+        /// <summary>
+        /// Önceki işlem gününün kapanışı. Günlük değişim = Close / PrevClose − 1.
+        /// Open'a göre hesaplanmaz: gece boşluğu kaybolur (21.12.2026, ASTOR).
+        /// Bu tarihten önceki satırlarda boştur.
+        /// </summary>
+        public double? PrevClose { get; set; }
         public double? High { get; set; }
         public double? Low { get; set; }
         public double? Volume { get; set; }

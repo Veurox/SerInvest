@@ -6,6 +6,7 @@
 // Veri: /api/market/{symbol}/chart?tf=1Y  → ~250 günlük OHLCV bar.
 // Snapshot: PriceData (latest) → ema20/50/200, bbLower, close (trend & destek).
 // =============================================================================
+import { gunlukDegisim } from './degisim'
 import type { PriceData } from './types'
 
 export interface ChartPoint { t: number; o: number | null; h: number | null; l: number | null; c: number | null; v: number | null }
@@ -195,9 +196,9 @@ export function isDipCandidate(a: PriceData): boolean {
   if (a.close == null || a.ema200 == null || a.ema50 == null) return false
   const trendUp = a.close > a.ema200 && a.ema50 > a.ema200
   if (!trendUp) return false
-  // Düşüşte mi? EMA20 altında ya da RSI<48 ya da gün içi negatif
+  // Düşüşte mi? EMA20 altında ya da RSI<48 ya da günü ekside (önceki kapanışa göre)
   const dipping = (a.ema20 != null && a.close < a.ema20)
     || (a.rsi != null && a.rsi < 48)
-    || (a.open != null && a.close < a.open)
+    || (gunlukDegisim(a)?.fark ?? 0) < 0
   return dipping
 }

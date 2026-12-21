@@ -9,6 +9,7 @@ import { CompanyLogo } from '../common/CompanyLogo'
 import { TerimTip } from '../ui/TerimTip'
 import { fmt, recColor, yuzde } from '../../lib/format'
 import { COMPANY_NAMES } from '../../lib/companies'
+import { gunlukDegisim } from '../../lib/degisim'
 import type { PriceData, OracleAnalysis } from '../../lib/types'
 
 const fmtVol = (v: number | null): string => {
@@ -47,8 +48,9 @@ export function SymbolDrawer({
   }, [onClose])
 
   const dec = asset?.assetType === 'FOREX' ? 4 : 2
-  const change = asset?.close != null && asset?.open != null ? asset.close - asset.open : null
-  const changePct = change != null && asset?.open ? (change / asset.open) * 100 : null
+  const degisim = gunlukDegisim(asset)
+  const change = degisim?.fark ?? null
+  const changePct = degisim ? degisim.oran * 100 : null
   const chgColor = changePct == null ? 'var(--text-muted)' : changePct >= 0 ? 'var(--profit)' : 'var(--loss)'
   const company = COMPANY_NAMES[symbol]
 
@@ -123,6 +125,7 @@ export function SymbolDrawer({
           Teknik Göstergeler
         </div>
         <div className="sym-vals">
+          <Val k="Önceki Kapanış" v={fmt(asset?.prevClose ?? null, dec)} />
           <Val k="Açılış" v={fmt(asset?.open ?? null, dec)} />
           <Val k="Gün Yüksek" v={fmt(asset?.high ?? null, dec)} />
           <Val k="Gün Düşük" v={fmt(asset?.low ?? null, dec)} />

@@ -10,6 +10,7 @@ import { CompanyLogo } from '../common/CompanyLogo'
 import { Icon } from '../ui'
 import { fmt, yuzde } from '../../lib/format'
 import { enYeniKayit, fiyatlarBayat, sureYaz } from '../../lib/tazelik'
+import { gunlukDegisim } from '../../lib/degisim'
 import type { PriceData } from '../../lib/types'
 
 const fmtVol = (v: number | null): string => {
@@ -123,8 +124,8 @@ export function WatchlistSidebar({
 
   const Row = ({ sym }: { sym: string }) => {
     const a = bySym.get(sym)
-    const change = a?.close != null && a?.open != null ? a.close - a.open : null
-    const chgPct = change != null && a?.open ? (change / a.open) * 100 : null
+    const degisim = gunlukDegisim(a)
+    const chgPct = degisim ? degisim.oran * 100 : null
     const dec = a?.assetType === 'FOREX' ? 4 : a?.assetType === 'GLOBAL' ? 0 : 2
     const col = chgPct == null ? 'var(--text-muted)' : chgPct >= 0 ? 'var(--profit)' : 'var(--loss)'
     const wrapCls = `wl-row-wrap${activeSymbol === sym ? ' active' : ''}${dragSym === sym ? ' dragging' : ''}${overSym === sym && dragSym !== sym ? ' drop-target' : ''}`

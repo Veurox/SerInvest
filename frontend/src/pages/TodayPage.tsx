@@ -30,6 +30,7 @@ import { fmt, yuzde, oranYuzde } from '../lib/format'
 import { tazelikDurumu, sureYaz } from '../lib/tazelik'
 import { ruhHaliHesapla, type AggRow } from '../lib/sentiment'
 import { Gauge, DotStrip, BarWithRef, PriceBarriers } from '../components/viz'
+import { genislikSay } from '../lib/degisim'
 import { TerimTip, Icon } from '../components/ui'
 import { AlKarsilastirma, type GetiriKarsilastirma } from '../components/finance/AlKarsilastirma'
 import { useEvidence } from '../components/finance/useEvidence'
@@ -138,12 +139,7 @@ export default function TodayPage() {
   const varlik = sembol ? assets.find(a => a.symbol === sembol) ?? null : null
 
   /** Piyasa genişliği — BIST hisselerinin kaçı son seansı artıda kapattı. */
-  const genislik = useMemo(() => {
-    const bist = assets.filter(a => a.assetType === 'BIST'
-      && a.close != null && a.open != null && a.open !== 0)
-    const artida = bist.filter(a => (a.close as number) > (a.open as number)).length
-    return { artida, toplam: bist.length }
-  }, [assets])
+  const genislik = useMemo(() => genislikSay(assets), [assets])
 
   /** Başabaş isabet oranı — hedef/stop mesafelerinden türetilir (maliyet hariç). */
   const basabas = useMemo(() => {

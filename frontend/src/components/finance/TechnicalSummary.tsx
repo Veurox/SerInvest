@@ -13,6 +13,7 @@
 // Artık yalnız DURUMU anlatır: trend göstergeleri yukarı/aşağı, salınım
 // göstergeleri hangi bölgede. Hüküm yok.
 // =============================================================================
+import { gunlukDegisim } from '../../lib/degisim'
 import type { PriceData } from '../../lib/types'
 import { TerimTip } from '../ui/TerimTip'
 
@@ -22,7 +23,7 @@ interface Trend { label: string; yon: Yon }
 interface Salinim { label: string; durum: string }
 
 function trendler(a: PriceData): Trend[] {
-  const { close: c, open: o, macdHistogram, ema9, ema20, ema50, ema200 } = a
+  const { close: c, macdHistogram, ema9, ema20, ema50, ema200 } = a
   const t: Trend[] = []
   const kiyas = (label: string, x: number | null, y: number | null) => {
     if (x == null || y == null) return
@@ -36,8 +37,8 @@ function trendler(a: PriceData): Trend[] {
   if (macdHistogram != null) {
     t.push({ label: 'MACD', yon: macdHistogram > 0 ? 'yukarı' : macdHistogram < 0 ? 'aşağı' : 'yatay' })
   }
-  if (c != null && o != null && o > 0) {
-    const chg = (c - o) / o
+  const chg = gunlukDegisim(a)?.oran
+  if (chg != null) {
     t.push({ label: 'Gün Yönü', yon: chg > 0.003 ? 'yukarı' : chg < -0.003 ? 'aşağı' : 'yatay' })
   }
   return t

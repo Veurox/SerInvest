@@ -30,6 +30,7 @@ namespace MarketSentinel.Api.Consumers
                 AssetType     = msg.AssetType,
                 Close         = msg.Close,
                 Open          = msg.Open,
+                PrevClose     = msg.PrevClose,
                 High          = msg.High,
                 Low           = msg.Low,
                 Volume        = msg.Volume,
